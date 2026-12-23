@@ -77,3 +77,11 @@
 .anchor-coords label{display:grid;gap:4px;min-width:0;font-size:11px}
 .anchor-properties .assembly-actions{margin:0}
 .anchor-properties button:disabled{opacity:.45}
+
+/* Assembly V3 motion joint editor */
+.motion-limits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.motion-limits label{display:grid;gap:4px;font-size:11px;min-width:0}
+.motion-control{display:grid;gap:8px;border:1px solid #40545a;border-radius:7px;padding:9px;min-width:0}
+.motion-control strong{font-size:12px;overflow-wrap:anywhere}
+.motion-control input[type=range]{padding:0;accent-color:#c5ed88;cursor:pointer}
+.motion-control p{font-size:11px}
