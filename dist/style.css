@@ -68,3 +68,12 @@
 .assembly-joint{display:flex;align-items:center;gap:7px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px}
 .assembly-joint span{flex:1;min-width:0;overflow-wrap:anywhere}
 .assembly-joint button{padding:5px 7px;border:1px solid #785d56;border-radius:5px;color:#f0b9a9;background:#352b2c}
+
+/* Assembly V2 local anchor editor */
+.anchor-properties{margin-top:14px;padding-top:12px;border-top:1px solid #40545a;display:grid;gap:7px;min-width:0}
+.anchor-properties h3,.anchor-properties p{margin:0}
+.anchor-properties input{width:100%;min-width:0;box-sizing:border-box;background:#14242b;border:1px solid #42575b;border-radius:6px;padding:7px;font-size:12px;color:inherit}
+.anchor-coords{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.anchor-coords label{display:grid;gap:4px;min-width:0;font-size:11px}
+.anchor-properties .assembly-actions{margin:0}
+.anchor-properties button:disabled{opacity:.45}
