@@ -165,6 +165,83 @@ function template(name){stop(false);history=[];future=[];nextId=1;state={title:'
  else{state.title='Dự án chưa đặt tên';selected=null}
  $('code').value=state.code;pendingPin=null;setMode('build');rebuild();updateUI();autoSave();log('Đã mở '+state.title+'.','ok');resetCam('iso');
 }
+function anchors(){return state.anchors||(state.anchors=[])}
+function validateAnchors(raw,ids){
+ if(raw===undefined)return [];
+ if(!Array.isArray(raw)||raw.length>2000)throw new Error('Danh sách điểm gắn không hợp lệ.');
+ const seen=new Set();
+ return raw.map(a=>{
+  if(!a||typeof a.id!=='string'||!/^a[a-f0-9]{32}$/.test(a.id)||seen.has(a.id)||!ids.has(a.partId)||typeof a.name!=='string'||!a.name.trim()||a.name.length>60||!['x','y','z'].every(k=>Number.isFinite(a[k])&&Math.abs(a[k])<=100000))throw new Error('Điểm gắn không hợp lệ.');
+  seen.add(a.id);return {id:a.id,partId:a.partId,name:a.name,x:a.x,y:a.y,z:a.z};
+ });
+}
+let anchorMarkers=[];
+function clearAnchorMarkers(){
+ for(const m of anchorMarkers){m.removeFromParent();m.geometry.dispose();m.material.dispose();}
+ anchorMarkers=[];
+}
+function showAnchorMarkers(){
+ clearAnchorMarkers();
+ if(mode!=='build'||!selected)return;
+ for(const a of anchors().filter(a=>a.partId===selected)){
+  const g=modelMap.get(a.partId)?.g;if(!g)continue;
+  const m=new T.Mesh(new T.SphereGeometry(.13,12,8),new T.MeshBasicMaterial({color:'#ffbe42',depthTest:false,depthWrite:false}));
+  m.position.set(a.x,a.y,a.z);m.renderOrder=100;m.raycast=()=>{};g.add(m);anchorMarkers.push(m);
+ }
+}
+function anchorWorld(a,p){return new T.Vector3(a.x,a.y,a.z).applyMatrix4(pose(p))}
+function snapAnchors(aId,bId,attach){
+ if(mode!=='build')return notify('Chuyển sang chế độ Lắp ráp.');
+ const a=anchors().find(a=>a.id===aId),b=anchors().find(a=>a.id===bId);
+ if(!a||!b||component(joints(),a.partId).has(b.partId))return notify('Cần hai điểm trên hai cụm khác nhau.');
+ const p=state.parts.find(p=>p.id===a.partId),q=state.parts.find(p=>p.id===b.partId);
+ if(!p||!q)return;
+ const d=anchorWorld(b,q).sub(anchorWorld(a,p));
+ stop(false);checkpoint();
+ transformPart(p,t=>{t.x+=d.x;t.y+=d.y;t.z+=d.z});
+ if(attach)joints().push({a:p.id,b:q.id});
+ rebuild();updateUI();autoSave();notify(attach?'Đã khớp điểm và gắn cố định.':'Đã căn trùng hai điểm.');
+}
+function renderAnchorProperties(section,p){
+ const block=document.createElement('div');block.className='anchor-properties';
+ const title=document.createElement('h3');title.textContent='Điểm gắn (Anchor)';block.append(title);
+ const note=document.createElement('p');note.textContent='Tọa độ cục bộ theo linh kiện, đơn vị cm. Điểm vàng hiển thị trên vật thể đang chọn.';block.append(note);
+ const list=anchors().filter(a=>a.partId===p.id);
+ const source=document.createElement('select');source.setAttribute('aria-label','Điểm gắn nguồn');
+ const name=document.createElement('input');name.type='text';name.maxLength=60;name.placeholder='Tên điểm gắn';name.value='Điểm '+(list.length+1);
+ const coords=document.createElement('div');coords.className='anchor-coords';
+ const fields=['x','y','z'].map(k=>{const l=document.createElement('label');l.textContent=k.toUpperCase();const i=document.createElement('input');i.type='number';i.step='.1';i.value='0';l.append(i);coords.append(l);return i;});
+ const opt=(select,value,label)=>{const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);};
+ const button=(label,fn,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled||mode!=='build';b.onclick=fn;return b;};
+ opt(source,'','-- Điểm mới --');for(const a of list)opt(source,a.id,a.name);
+ source.onchange=()=>{const a=list.find(a=>a.id===source.value);name.value=a?.name||'Điểm '+(list.length+1);fields.forEach((i,n)=>i.value=a?String(a[['x','y','z'][n]]):'0');};
+ block.append(source,name,coords);
+ const actions=document.createElement('div');actions.className='assembly-actions';
+ actions.append(button('Lưu điểm gắn',()=>{
+  const label=name.value.trim(),xyz=fields.map(i=>i.value.trim()===''?NaN:Number(i.value));
+  if(!label||!xyz.every(n=>Number.isFinite(n)&&Math.abs(n)<=100000))return notify('Tên hoặc tọa độ điểm không hợp lệ.');
+  const existing=anchors().find(a=>a.id===source.value&&a.partId===p.id);
+  if(!existing&&(list.length>=40||anchors().length>=2000))return notify('Đã đạt giới hạn điểm gắn.');
+  checkpoint();const data={name:label,x:xyz[0],y:xyz[1],z:xyz[2]};
+  if(existing)Object.assign(existing,data);else anchors().push({id:'a'+newStepId().slice(5),partId:p.id,...data});
+  showAnchorMarkers();updateUI();autoSave();notify('Đã lưu điểm gắn.');
+ }),button('Xóa điểm đang chọn',()=>{
+  if(!source.value)return notify('Chọn điểm cần xóa.');
+  checkpoint();state.anchors=anchors().filter(a=>a.id!==source.value);showAnchorMarkers();updateUI();autoSave();notify('Đã xóa điểm gắn.');
+ }));
+ block.append(actions);
+ const from=document.createElement('select'),to=document.createElement('select');
+ from.setAttribute('aria-label','Điểm nguồn để căn');to.setAttribute('aria-label','Điểm đích để căn');
+ opt(from,'','-- Điểm nguồn --');for(const a of list)opt(from,a.id,a.name);
+ opt(to,'','-- Điểm đích --');const group=component(joints(),p.id);
+ for(const a of anchors().filter(a=>!group.has(a.partId))){
+  const q=state.parts.find(q=>q.id===a.partId);if(q)opt(to,a.id,q.id.toUpperCase()+' · '+a.name);
+ }
+ block.append(from,to);
+ const snap=document.createElement('div');snap.className='assembly-actions';
+ snap.append(button('Căn trùng điểm',()=>snapAnchors(from.value,to.value,false),!list.length||to.options.length<2),button('Căn điểm + gắn cố định',()=>snapAnchors(from.value,to.value,true),!list.length||to.options.length<2));block.append(snap);
+ section.append(block);
+}
 function joints(){return state.joints||(state.joints=[])}
 function transformPart(p,change,live=false){
  const before=pose(p);change(p);moveComponent(state.parts,joints(),p.id,before);
@@ -182,7 +259,7 @@ function addFixedJoint(a,b,snap){
  if(!p||!target||component(joints(),a).has(b))return notify('Hai linh kiện đã thuộc cùng một cụm hoặc không hợp lệ.');
  stop(false);checkpoint();
  if(snap){
-  assembly.updateMatrixWorld(true);
+  clearAnchorMarkers();assembly.updateMatrixWorld(true);
   const boxA=new T.Box3().setFromObject(modelMap.get(a).g),boxB=new T.Box3().setFromObject(modelMap.get(b).g);
   const ca=boxA.getCenter(new T.Vector3()),cb=boxB.getCenter(new T.Vector3());
   const delta=new T.Vector3(cb.x-ca.x,boxB.max.y-boxA.min.y,cb.z-ca.z);
@@ -215,7 +292,7 @@ function renderAssemblyProperties(panel,p){
   const label=document.createElement('span');label.textContent='↔ '+id.toUpperCase()+' · '+(stepAssets.get(other.type)?.name||defs[other.type].name);
   const btn=document.createElement('button');btn.type='button';btn.textContent='Tháo';btn.disabled=mode==='test';btn.onclick=()=>removeFixedJoint(p.id,id);row.append(label,btn);section.append(row);
  }
- panel.append(section);
+ renderAnchorProperties(section,p);panel.append(section);
 }
 function snapshot(){return JSON.stringify(state)}
 function checkpoint(){history.push(snapshot());if(history.length>35)history.shift();future=[]}
@@ -224,13 +301,13 @@ function undo(){if(!history.length)return notify('Không có thao tác để ho�
 function redo(){if(!future.length)return notify('Không có thao tác để làm lại.');history.push(snapshot());restore(future.pop())}
 function autoSave(){try{localStorage.setItem('robolab-project-v1',snapshot());$('saveState').textContent='Đã lưu trên thiết bị'}catch{$('saveState').textContent='Không thể lưu cục bộ'}}
 function addPart(type,x,z){stop(false);checkpoint();if(!Number.isFinite(x)){x=(state.parts.length%4)*2.2-3;z=state.parts.length%2?3.7:-3.7}const p=part(type,Math.round(x*10)/10,Math.round(z*10)/10);state.parts.push(p);selected=p.id;rebuild();updateUI();autoSave();notify('Đã thêm '+defs[type].name)}
-function removeSelected(){if(!selected)return notify('Chọn linh kiện cần xóa.');stop(false);checkpoint();state.joints=joints().filter(j=>j.a!==selected&&j.b!==selected);state.parts=state.parts.filter(p=>p.id!==selected);state.wires=state.wires.filter(w=>!w.a.startsWith(selected+':')&&!w.b.startsWith(selected+':'));selected=null;pendingPin=null;rebuild();updateUI();autoSave()}
+function removeSelected(){if(!selected)return notify('Chọn linh kiện cần xóa.');stop(false);checkpoint();state.joints=joints().filter(j=>j.a!==selected&&j.b!==selected);state.anchors=anchors().filter(a=>a.partId!==selected);state.parts=state.parts.filter(p=>p.id!==selected);state.wires=state.wires.filter(w=>!w.a.startsWith(selected+':')&&!w.b.startsWith(selected+':'));selected=null;pendingPin=null;rebuild();updateUI();autoSave()}
 function clearGroup(g){for(const child of [...g.children]){if(stepAssets.has(child.userData.stepType))child.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose()}});g.remove(child)}}
-function rebuild(){clearGroup(partsRoot);clearGroup(wiresRoot);modelMap.clear();pinMap.clear();for(const p of state.parts){const {g,extras}=makeModel(p.type,p);g.position.set(p.x,p.y,p.z);g.rotation.set((p.rx||0)*Math.PI/180,p.r*Math.PI/180,(p.rz||0)*Math.PI/180);g.userData.partId=p.id;if(stepAssets.has(p.type))g.userData.stepType=p.type;modelMap.set(p.id,{g,extras,p});g.traverse(o=>{if(o.userData.pinName){o.userData.partId=p.id;const key=p.id+':'+o.userData.pinName;pinMap.set(key,o)}});partsRoot.add(g)}assembly.updateMatrixWorld(true);drawWires();highlightSelection();if(running)applySignals()}
+function rebuild(){clearAnchorMarkers();clearGroup(partsRoot);clearGroup(wiresRoot);modelMap.clear();pinMap.clear();for(const p of state.parts){const {g,extras}=makeModel(p.type,p);g.position.set(p.x,p.y,p.z);g.rotation.set((p.rx||0)*Math.PI/180,p.r*Math.PI/180,(p.rz||0)*Math.PI/180);g.userData.partId=p.id;if(stepAssets.has(p.type))g.userData.stepType=p.type;modelMap.set(p.id,{g,extras,p});g.traverse(o=>{if(o.userData.pinName){o.userData.partId=p.id;const key=p.id+':'+o.userData.pinName;pinMap.set(key,o)}});partsRoot.add(g)}assembly.updateMatrixWorld(true);drawWires();highlightSelection();if(running)applySignals()}
 function pinWorld(key){const o=pinMap.get(key);return o?o.getWorldPosition(new T.Vector3()):null}
 function wireLocalPoint(p){return assembly.worldToLocal(p.clone())}
 function drawWires(){clearGroup(wiresRoot);assembly.updateMatrixWorld(true);for(const w of state.wires){const p=pinWorld(w.a),q=pinWorld(w.b);if(!p||!q)continue;const a=wireLocalPoint(p),b=wireLocalPoint(q);const rise=Math.min(2.15,.35+a.distanceTo(b)*.11);let path=new T.CatmullRomCurve3([a,new T.Vector3(a.x,a.y+rise,a.z),new T.Vector3((a.x+b.x)/2,Math.max(a.y,b.y)+rise,(a.z+b.z)/2),new T.Vector3(b.x,b.y+rise,b.z),b]);const mesh=new T.Mesh(new T.TubeGeometry(path,24,.058,8,false),mat(w.color,.65,.07));mesh.castShadow=true;mesh.userData.wirePath=path;wiresRoot.add(mesh)}}
-function highlightSelection(){if(selectionBox){scene.remove(selectionBox);selectionBox.geometry.dispose();selectionBox.material.dispose();selectionBox=null}if(selected&&mode!=='test'&&modelMap.has(selected)){selectionBox=new T.BoxHelper(modelMap.get(selected).g,'#c5ed88');selectionBox.material.transparent=true;selectionBox.material.opacity=.85;scene.add(selectionBox)}for(const [key,p] of pinMap){p.scale.setScalar(tool==='wire'? (key===pendingPin?2.15:1.5):1);p.material.color.set(key===pendingPin?'#d5ff88':p.userData.baseColor);if(tool==='wire'){p.material.emissive.set(key===pendingPin?'#82ad24':'#334c2b');p.material.emissiveIntensity=.45}else{p.material.emissive.set('#000');p.material.emissiveIntensity=0}}}
+function highlightSelection(){clearAnchorMarkers();if(selectionBox){scene.remove(selectionBox);selectionBox.geometry.dispose();selectionBox.material.dispose();selectionBox=null}if(selected&&mode!=='test'&&modelMap.has(selected)){selectionBox=new T.BoxHelper(modelMap.get(selected).g,'#c5ed88');selectionBox.material.transparent=true;selectionBox.material.opacity=.85;scene.add(selectionBox)}showAnchorMarkers();for(const [key,p] of pinMap){p.scale.setScalar(tool==='wire'? (key===pendingPin?2.15:1.5):1);p.material.color.set(key===pendingPin?'#d5ff88':p.userData.baseColor);if(tool==='wire'){p.material.emissive.set(key===pendingPin?'#82ad24':'#334c2b');p.material.emissiveIntensity=.45}else{p.material.emissive.set('#000');p.material.emissiveIntensity=0}}}
 function selectPart(id){selected=id;highlightSelection();renderInspector();renderOutliner()}
 function pinClick(key){if(!pinMap.has(key))return;if(!pendingPin){pendingPin=key;selectPart(key.split(':')[0]);notify('Đã chọn '+displayPin(key)+'. Chọn chân thứ hai.');updateWirePrompt();return}if(key===pendingPin){pendingPin=null;highlightSelection();updateWirePrompt();return}if(state.wires.some(w=>w.a===key&&w.b===pendingPin||w.a===pendingPin&&w.b===key)){notify('Hai chân đã có kết nối.');pendingPin=null;highlightSelection();updateWirePrompt();return}stop(false);checkpoint();state.wires.push({id:'w'+Date.now()+'-'+Math.random().toString(36).slice(2,6),a:pendingPin,b:key,color:wireColor});log('Đã nối '+displayPin(pendingPin)+' → '+displayPin(key));pendingPin=null;drawWires();highlightSelection();updateUI();autoSave();updateWirePrompt()}
 function displayPin(key){const [id,n]=key.split(':');return (defs[state.parts.find(p=>p.id===id)?.type]?.name||id)+' / '+n}
@@ -277,7 +354,7 @@ function applySignals(){const c=circuit(),{high,low}=electrical(c);const short=[
 function parseProgram(code){const sanitized=code.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/[^\n]*/g,'');let loop=sanitized.match(/void\s+loop\s*\(\s*\)\s*\{([\s\S]*?)\}/);if(!loop)return[];let data=[];const rx=/digitalWrite\s*\(\s*(\d+|LED_BUILTIN)\s*,\s*(HIGH|LOW|1|0)\s*\)|analogWrite\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)|delay\s*\(\s*(\d+)\s*\)/g;for(const m of loop[1].matchAll(rx)){if(m[1])data.push({pin:m[1]==='LED_BUILTIN'?13:Number(m[1]),value:m[2]==='HIGH'||m[2]==='1'?255:0});else if(m[3])data.push({pin:Number(m[3]),value:Math.min(255,Number(m[4]))});else data.push({delay:Math.min(30000,Math.max(10,Number(m[5])))})}return data}
 function start(){if(running)return stop();state.code=$('code').value;autoSave();signals={};const checks=validateCircuit();showChecks(checks);if(checks.some(x=>x.warn&&(/ngắn mạch|trực tiếp GPIO|6 V không/.test(x.msg)))){log('Không chạy: kiểm tra kết nối điện trước.','err');showTab('serial');return notify('Mạch có lỗi cần xử lý trước.')};const steps=parseProgram(state.code), hasUno=state.parts.some(p=>p.type==='uno'),hasBattery=state.parts.some(p=>p.type==='battery');if(hasUno&&!steps.length){log('Không hỗ trợ sketch này. Dùng digitalWrite(pin, HIGH/LOW), analogWrite(pin, số) và delay(ms) trong loop.','err');showTab('serial');return notify('Sketch chưa được hỗ trợ trong bản thử nghiệm.')};if(!hasUno&&!hasBattery){notify('Thêm Arduino hoặc nguồn pin trước khi chạy.');return}running=true;$('run').classList.add('running');$('run').innerHTML='■ &nbsp; Dừng mô phỏng';$('footerMessage').textContent='Đang mô phỏng logic';log('Bắt đầu mô phỏng logic.','ok');showTab('serial');applySignals();if(hasUno){let i=0;function execute(){if(!running)return;let loops=0;while(loops++<steps.length){const s=steps[i++%steps.length];if(s.delay){timer=setTimeout(execute,s.delay);return}signals[s.pin]=s.value;applySignals();log('D'+s.pin+' = '+(s.value===255?'HIGH':s.value===0?'LOW':'PWM '+s.value));}timer=setTimeout(execute,350)}execute()}}
 function stop(show=true){if(timer)clearTimeout(timer);timer=null;const was=running;running=false;signals={};if($('run')){$('run').classList.remove('running');$('run').innerHTML='<span>▶</span> Chạy mô phỏng';$('footerMessage').textContent='Bàn thực hành sẵn sàng'}if(partsRoot)applySignals();if(was&&show)log('Đã dừng mô phỏng.')}
-function enterTest(){robotPosition.set(0,0,0);robotAngle=0;robotSpeed=0;$('testPrompt').hidden=false;const has=state.parts.some(p=>p.type==='chassis');$('testPrompt').textContent=has?'W A S D / phím mũi tên: lái mô hình xe (minh họa).':'Chọn dự án mẫu Robot 2 bánh để thử sân.';for(let i=0;i<4;i++){let barrier=meshBox(scene,i%2?1:28,.3,i%2?18:1,i===1?14:i===3?-14:0,.13,i===0?-9:i===2?9:0,mat('#c1a564'));testObjects.push(barrier)}const obstacles=[[-8,-5],[8,-5],[7,5]];for(const [x,z] of obstacles)testObjects.push(meshBox(scene,2.0,.9,2.0,x,.45,z,mat('#c7774d')));grid.visible=false;resetCam('top');showTab('serial');log('Sân thử trực quan: điều khiển thủ công, chưa dùng động lực học.')}
+function enterTest(){clearAnchorMarkers();robotPosition.set(0,0,0);robotAngle=0;robotSpeed=0;$('testPrompt').hidden=false;const has=state.parts.some(p=>p.type==='chassis');$('testPrompt').textContent=has?'W A S D / phím mũi tên: lái mô hình xe (minh họa).':'Chọn dự án mẫu Robot 2 bánh để thử sân.';for(let i=0;i<4;i++){let barrier=meshBox(scene,i%2?1:28,.3,i%2?18:1,i===1?14:i===3?-14:0,.13,i===0?-9:i===2?9:0,mat('#c1a564'));testObjects.push(barrier)}const obstacles=[[-8,-5],[8,-5],[7,5]];for(const [x,z] of obstacles)testObjects.push(meshBox(scene,2.0,.9,2.0,x,.45,z,mat('#c7774d')));grid.visible=false;resetCam('top');showTab('serial');log('Sân thử trực quan: điều khiển thủ công, chưa dùng động lực học.')}
 function exitTest(){for(const o of testObjects)scene.remove(o);testObjects=[];assembly.position.set(0,0,0);assembly.rotation.set(0,0,0);grid.visible=true;$('testPrompt').hidden=true;pressed.clear();resetCam('iso')}
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.05);if(mode==='test'&&state.parts.some(p=>p.type==='chassis')){let f=(pressed.has('w')||pressed.has('arrowup')?1:0)-(pressed.has('s')||pressed.has('arrowdown')?1:0),r=(pressed.has('a')||pressed.has('arrowleft')?1:0)-(pressed.has('d')||pressed.has('arrowright')?1:0);robotAngle+=r*dt*1.6;robotSpeed=T.MathUtils.lerp(robotSpeed,f*4.5,.13);robotPosition.x=T.MathUtils.clamp(robotPosition.x+Math.sin(robotAngle)*robotSpeed*dt,-8.1,8.1);robotPosition.z=T.MathUtils.clamp(robotPosition.z+Math.cos(robotAngle)*robotSpeed*dt,-4.6,4.6);assembly.position.copy(robotPosition);assembly.rotation.y=robotAngle}
  controls.update();selectionBox?.update();if(!renderer.isSoftware||performance.now()-renderer.lastRender>45){renderer.lastRender=performance.now();renderer.render(scene,camera)}}
@@ -314,7 +391,7 @@ async function importProject(file){
    if(!p||typeof p.id!=='string'||!/^p\d{1,9}$/.test(p.id)||ids.has(p.id)||typeof p.type!=='string'||(!mapping.has(p.type)&&!Object.hasOwn(defs,p.type))||!['x','y','z','r'].every(k=>Number.isFinite(p[k])&&Math.abs(p[k])<=100000)||!['rx','rz'].every(k=>p[k]===undefined||Number.isFinite(p[k])&&Math.abs(p[k])<=360000)|| (p.stepColor!==undefined&&!/^#[a-f0-9]{6}$/i.test(p.stepColor)))throw new Error('Linh kiện dự án không hợp lệ hoặc thiếu mô hình.');
    ids.add(p.id);
   }
-  const importedJoints=validateJoints(project.joints,ids);
+  const importedJoints=validateJoints(project.joints,ids),importedAnchors=validateAnchors(project.anchors,ids);
   for(const w of project.wires){if(!w||typeof w.id!=='string'||!/^w[\w-]+$/.test(w.id)||![w.a,w.b].every(k=>typeof k==='string'&&/^p\d{1,9}:[\w+.-]+$/.test(k)&&ids.has(k.split(':')[0]))||typeof w.color!=='string'||!/^#[a-f0-9]{6}$/i.test(w.color))throw new Error('Dây nối không hợp lệ.');}
   if(!confirm('Mở dự án này sẽ thay thế bàn thực hành hiện tại. Tiếp tục?'))return;
   $('stepStatus').textContent='Đang mở dự án…';
@@ -329,10 +406,10 @@ async function importProject(file){
   }
   await saveStepAssets(staged);
   for(const asset of staged){registerStep(asset);refreshStepThumbnail(asset);}
-  const clean={title:project.title.slice(0,200),template:['blink','robot','blank'].includes(project.template)?project.template:'blank',code:project.code,parts:project.parts.map(p=>({id:p.id,type:mapping.get(p.type)||p.type,x:p.x,y:p.y,z:p.z,r:p.r,rx:p.rx||0,rz:p.rz||0,closed:!!p.closed,...(p.stepColor?{stepColor:p.stepColor}:{})})),wires:project.wires.map(w=>({id:w.id,a:w.a,b:w.b,color:w.color})),joints:importedJoints};
+  const clean={title:project.title.slice(0,200),template:['blink','robot','blank'].includes(project.template)?project.template:'blank',code:project.code,parts:project.parts.map(p=>({id:p.id,type:mapping.get(p.type)||p.type,x:p.x,y:p.y,z:p.z,r:p.r,rx:p.rx||0,rz:p.rz||0,closed:!!p.closed,...(p.stepColor?{stepColor:p.stepColor}:{})})),wires:project.wires.map(w=>({id:w.id,a:w.a,b:w.b,color:w.color})),joints:importedJoints,anchors:importedAnchors};
   if(mode!=='build')setMode('build');history=[];future=[];selected=null;restore(JSON.stringify(clean));renderCatalog();resetCam('iso');$('stepStatus').textContent='Đã mở dự án.';notify('Đã mở dự án.');
  }catch(e){$('stepStatus').textContent='Lỗi mở dự án: '+e.message;notify(e.message);console.error(e)}
  finally{stepBusy=false;input.disabled=false;input.value='';}
 }
 function bind(){$('assetRename').onclick=()=>manageAsset('rename');$('assetDelete').onclick=()=>manageAsset('delete');$('assetDownload').onclick=()=>manageAsset('download');$('openProject').onclick=()=>{if(!stepBusy)$('projectFile').click()};$('projectFile').onchange=e=>{if(e.target.files[0])importProject(e.target.files[0])};$('stepFile').onchange=e=>{if(e.target.files[0])handleStep(e.target.files[0])};$('stepFile').oncancel=()=>{$('stepStatus').textContent='Chưa chọn file. Hỗ trợ STEP/STP · tối đa 20 MB';};document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{if(mode==='test')setMode('build');if(b.dataset.tool==='wire')setMode('wire');else setTool(b.dataset.tool)});document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>resetCam(b.dataset.view));$('resetCamera').onclick=()=>resetCam('iso');$('search').oninput=renderCatalog;$('templates').onclick=()=>$('templateDialog').showModal();document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>{if(state.parts.length&&!confirm('Mở dự án mẫu sẽ thay thế dự án đang mở. Bạn có thể xuất JSON trước. Tiếp tục?'))return;$('templateDialog').close();template(b.dataset.template)});$('help').onclick=()=>$('helpDialog').showModal();$('save').onclick=()=>{autoSave();notify('Đã lưu dự án trên trình duyệt.')};$('export').onclick=exportProject;$('run').onclick=start;$('undo').onclick=undo;$('redo').onclick=redo;$('deletePart').onclick=removeSelected;$('collapseInspector').onclick=()=>selectPart(null);$('validate').onclick=()=>{const list=validateCircuit();showChecks(list);notify(list.some(x=>x.warn)?'Có vấn đề cần xem lại.':'Kiểm tra kết nối cơ bản hoàn tất.');log('Đã kiểm tra kết nối.',list.some(x=>x.warn)?'err':'ok')};$('tabSerial').onclick=()=>showTab('serial');$('tabCode').onclick=()=>showTab('code');$('tabNet').onclick=()=>showTab('net');$('clearConsole').onclick=()=>$('consoleBody').replaceChildren();$('code').oninput=e=>{state.code=e.target.value;autoSave()};$('resetCode').onclick=()=>{checkpoint();$('code').value=state.code=DEFAULT_CODE;autoSave();notify('Đã đặt lại sketch LED.')};window.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;const k=e.key.toLowerCase();if(mode==='test'&&['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();pressed.add(k)}if(k==='escape'){pendingPin=null;highlightSelection();updateWirePrompt()}if(k==='delete')removeSelected();if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?redo():undo()}});window.addEventListener('keyup',e=>pressed.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>pressed.clear())}
-try{init3D();bind();try{for(const asset of await loadStepAssets()){registerStep(asset);refreshStepThumbnail(asset)}}catch(e){console.error('STEP storage:',e);$('stepStatus').textContent='Không đọc được bộ nhớ mô hình STEP.'}renderCategories();renderCatalog();let stored=null;try{stored=JSON.parse(localStorage.getItem('robolab-project-v1'))}catch{}if(stored?.parts&&stored?.wires&&typeof stored.code==='string'&&stored.parts.every(p=>defs[p.type])){state=stored;try{state.joints=validateJoints(state.joints,new Set(state.parts.map(p=>p.id)))}catch(e){console.warn(e);state.joints=[]}nextId=Math.max(0,...state.parts.map(p=>Number(p.id.replace('p',''))||0))+1;selected=state.parts[0]?.id||null;$('code').value=state.code;rebuild();updateUI();resetCam('iso');log('Đã khôi phục dự án cục bộ.','ok')}else{template('blink')}log('Sẵn sàng. Chọn Chạy mô phỏng để xem LED nhấp nháy.','ok')}catch(e){console.error(e);$('canvasHost').innerHTML='<div style="padding:80px 25px;color:#fff">Không thể khởi tạo mô hình 3D. Vui lòng sử dụng trình duyệt hỗ trợ WebGL và tải lại.</div>';log('Lỗi khởi tạo WebGL: '+e.message,'err')}
+try{init3D();bind();try{for(const asset of await loadStepAssets()){registerStep(asset);refreshStepThumbnail(asset)}}catch(e){console.error('STEP storage:',e);$('stepStatus').textContent='Không đọc được bộ nhớ mô hình STEP.'}renderCategories();renderCatalog();let stored=null;try{stored=JSON.parse(localStorage.getItem('robolab-project-v1'))}catch{}if(stored?.parts&&stored?.wires&&typeof stored.code==='string'&&stored.parts.every(p=>defs[p.type])){state=stored;try{state.joints=validateJoints(state.joints,new Set(state.parts.map(p=>p.id)))}catch(e){console.warn(e);state.joints=[]}try{state.anchors=validateAnchors(state.anchors,new Set(state.parts.map(p=>p.id)))}catch(e){console.warn(e);state.anchors=[]}nextId=Math.max(0,...state.parts.map(p=>Number(p.id.replace('p',''))||0))+1;selected=state.parts[0]?.id||null;$('code').value=state.code;rebuild();updateUI();resetCam('iso');log('Đã khôi phục dự án cục bộ.','ok')}else{template('blink')}log('Sẵn sàng. Chọn Chạy mô phỏng để xem LED nhấp nháy.','ok')}catch(e){console.error(e);$('canvasHost').innerHTML='<div style="padding:80px 25px;color:#fff">Không thể khởi tạo mô hình 3D. Vui lòng sử dụng trình duyệt hỗ trợ WebGL và tải lại.</div>';log('Lỗi khởi tạo WebGL: '+e.message,'err')}
