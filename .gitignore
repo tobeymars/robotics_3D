@@ -1,0 +1,5 @@
+/package/
+/occt-import-js-*.tgz
+/node_modules/
+/dist/vendor/occt/
+/tests/fixtures/
