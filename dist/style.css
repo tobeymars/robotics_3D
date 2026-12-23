@@ -96,3 +96,6 @@
 .precision-axis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
 .precision-axis button{padding:7px 3px;border:1px solid #526b49;border-radius:5px;background:#2d4335;color:#d7efbb;font-size:11px}
 .precision-result{overflow-wrap:anywhere;color:#d7efbb}
+
+.precision-tools{left:76px;right:12px}
+@media(max-width:470px){.precision-tools{left:53px;right:7px;top:52px}}
