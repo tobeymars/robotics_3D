@@ -184,7 +184,7 @@ function partBounds(id){
 function refreshCollisions(){
  clearCollisionHelpers();
  const status=$('collisionStatus');if(!status)return;
- if(!collisionEnabled||mode==='test'){status.textContent='Kiểm tra chồng lấn đang tắt';return;}
+ if(!collisionEnabled||mode==='test'){status.textContent='Kiểm tra chồng lấn đang tắt';status.classList.remove('collision-warning');return;}
  const boxes=state.parts.map(p=>({id:p.id,box:partBounds(p.id)})).filter(p=>p.box);
  const flagged=new Set();let count=0;
  for(let i=0;i<boxes.length;i++)for(let k=i+1;k<boxes.length;k++){
