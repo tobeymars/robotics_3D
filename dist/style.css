@@ -99,3 +99,22 @@
 
 .precision-tools{left:76px;right:12px}
 @media(max-width:470px){.precision-tools{left:53px;right:7px;top:52px}}
+
+/* Assembly V4.1 compact inspector */
+.inspector .inspect-head{position:sticky;top:0;z-index:7;background:var(--panel);padding:12px 14px 10px;flex-shrink:0}
+.inspector-tabs{position:sticky;top:45px;z-index:6;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:6px 10px 9px;background:var(--panel);border-bottom:1px solid var(--line);flex-shrink:0}
+.inspector-tabs[hidden],#selection [data-inspector-pane][hidden]{display:none!important}
+.inspector-tabs button{font-size:11px;padding:8px 3px;border:1px solid #3c5358;border-radius:5px;white-space:normal;color:#a9c0bd}
+.inspector-tabs button.active{color:#192a21;background:#c5ed88;border-color:#c5ed88;font-weight:700}
+#selection{flex-shrink:0;min-width:0}
+#selection [data-inspector-pane]{min-width:0}
+#selection [data-inspector-pane]:not([data-inspector-pane="basic"]){margin:0;padding:12px 13px;border:0}
+#selection [data-inspector-pane] .anchor-properties{margin:0;padding:0;border:0}
+#selection [data-inspector-pane] .anchor-properties select{width:100%;min-width:0;background:#14242b;border:1px solid #42575b;border-radius:6px;padding:8px;font-size:12px}
+#selection .properties .inputs{grid-template-columns:repeat(3,minmax(0,1fr))}
+#selection .inspector-yaw{margin-top:6px}
+#selection .properties .inputs .input-wrap span{padding:6px 4px}
+#selection .input-wrap input[type=number]{appearance:textfield;-moz-appearance:textfield}
+#selection .input-wrap input::-webkit-inner-spin-button,#selection .input-wrap input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#selection .assembly-actions button:first-child:not(:disabled){background:#c5ed88;color:#192a21;font-weight:600}
+#selection .assembly-actions button:hover:not(:disabled){filter:brightness(1.08)}
