@@ -1,30 +1,72 @@
 import * as T from 'three';
 import {importStep} from './modules/step/step-importer.js';
 import {makeStepModel,createStepThumbnail,DEFAULT_STEP_COLOR} from './modules/step/step-model.js?v=3';
-import {saveStepAsset,loadStepAssets} from './modules/step/step-storage.js';
+import {saveStepAsset,loadStepAssets,deleteStepAsset,saveStepAssets} from './modules/step/step-storage.js?v=4';
 const stepAssets=new Map();
+let stepBusy=false, managedAssetId=null;
+const newStepId=()=> 'step-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 function registerStep(asset){
  stepAssets.set(asset.id,asset);
  // Names are rendered in legacy innerHTML, so escape all markup.
  const safe=String(asset.name).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
  const d={id:asset.id,name:safe,short:asset.size.map(n=>Number(n.toFixed(2))).join(' × ')+' cm',cat:'Mô hình nhập',desc:'Mô hình CAD nhập từ máy, không có chân điện mặc định.',pins:[]};
- defs[asset.id]=d;CATALOG.push(d);
+ const prior=CATALOG.findIndex(x=>x.id===asset.id);if(prior>=0)CATALOG[prior]=d;else CATALOG.push(d);defs[asset.id]=d;
  // Small generic thumbnail; does not resize or disturb the live renderer.
  thumbs[asset.id]='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="150" height="100"><rect width="150" height="100" fill="#26393e"/><path d="M30 38L75 17L120 38L75 62Z M30 38V72L75 92V62 M75 92L120 72V38" fill="#90aab6" stroke="#d8e8ef"/><text x="75" y="54" text-anchor="middle" fill="#20353b" font-size="12">STEP</text></svg>');
+}
+function assetUsage(id){
+ return state.parts.filter(p=>p.type===id).length;
+}
+function openAssetManager(id){
+ const asset=stepAssets.get(id);if(!asset||stepBusy)return;
+ managedAssetId=id;
+ $('assetName').value=asset.name;
+ $('assetDetails').textContent=asset.size.map(n=>Number(n.toFixed(3))).join(' × ')+' cm · '+asset.triangles.toLocaleString()+' tam giác · '+((asset.original?.size||0)/1024).toFixed(1)+' KB';
+ $('assetUsage').textContent=assetUsage(id)?'Đang dùng trong '+assetUsage(id)+' linh kiện trên bàn. Xóa các linh kiện này trước.':'Không có linh kiện nào trên bàn sử dụng mô hình này.';
+ $('assetDelete').disabled=assetUsage(id)>0;
+ $('assetDownload').disabled=!(asset.original instanceof Blob);
+ $('assetMessage').textContent='';
+ $('assetDialog').showModal();
+}
+function downloadBlob(blob,name){
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+async function manageAsset(action){
+ if(stepBusy)return;
+ const asset=stepAssets.get(managedAssetId);if(!asset)return;
+ const msg=$('assetMessage');
+ if(action==='download'){if(asset.original instanceof Blob)downloadBlob(asset.original,asset.original.name||asset.name);return;}
+ if(action==='rename'){
+  const name=$('assetName').value.trim();if(!name||name.length>120){msg.textContent='Tên phải có từ 1 đến 120 ký tự.';return;}
+  stepBusy=true;try{
+   const updated={...asset,name};await saveStepAsset(updated);stepAssets.set(asset.id,updated);
+   const safe=name.replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+   defs[asset.id].name=safe;renderCatalog();updateUI();msg.textContent='Đã đổi tên mô hình.';notify('Đã đổi tên mô hình.');
+  }catch(e){msg.textContent=e.message;}finally{stepBusy=false;}return;
+ }
+ if(action==='delete'){
+  if(assetUsage(asset.id)){msg.textContent='Mô hình đang được sử dụng.';return;}
+  if(!confirm('Xóa mô hình khỏi thư viện? Lịch sử Undo/Redo sẽ được đặt lại để tránh tham chiếu bị mất.'))return;
+  stepBusy=true;try{
+   await deleteStepAsset(asset.id);stepAssets.delete(asset.id);delete defs[asset.id];delete thumbs[asset.id];const i=CATALOG.findIndex(d=>d.id===asset.id);if(i>=0)CATALOG.splice(i,1);
+   history=[];future=[];renderCatalog();updateUI();autoSave();$('assetDialog').close();notify('Đã xóa mô hình khỏi thư viện.');
+  }catch(e){msg.textContent=e.message;}finally{stepBusy=false;}
+ }
 }
 function refreshStepThumbnail(asset){
  try{thumbs[asset.id]=createStepThumbnail(asset);}catch(e){console.warn('STEP thumbnail:',e);}
 }
 async function handleStep(file){
+ if(stepBusy)return;stepBusy=true;
  const btn=$('stepFile'),status=$('stepStatus');btn.disabled=true;$('importStep').classList.add('busy');status.textContent='Đang đọc '+file.name+'…';
  try{
   const result=await importStep(file);
-  const asset={id:'step-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''),name:file.name,meshes:result.meshes,original:file,triangles:result.triangles};
+  const asset={id:newStepId(),name:file.name,meshes:result.meshes,original:file,triangles:result.triangles};
   const preview=makeStepModel(asset);asset.size=preview.size.toArray();preview.g.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose()}});
   await saveStepAsset(asset);registerStep(asset);refreshStepThumbnail(asset);if(mode!=='build')setMode('build');filter='Mô hình nhập';renderCategories();renderCatalog();addPart(asset.id,0,0);
   status.textContent='Đã nhập thành công: '+file.name;
  }catch(e){status.textContent='Lỗi: '+e.message;notify(e.message);console.error(e);}
- finally{btn.disabled=false;btn.value='';$('importStep').classList.remove('busy');}
+ finally{stepBusy=false;btn.disabled=false;btn.value='';$('importStep').classList.remove('busy');}
 }
 import {OrbitControls} from './vendor/OrbitControls.js';
 import {SoftwareRenderer} from './software.js';
@@ -146,7 +188,7 @@ function onDown(e){if(e.button!==0||mode==='test')return;const hit=pick(e);hitSt
 function onMove(e){if(!drag)return;const p=state.parts.find(p=>p.id===drag.id),pt=planePoint(e,p.y);if(!pt)return;if(!drag.started&&Math.hypot(e.clientX-hitStart.x,e.clientY-hitStart.y)>4){checkpoint();drag.started=true;stop(false)}if(drag.started){p.x=Math.round((pt.x+drag.dx)*10)/10;p.z=Math.round((pt.z+drag.dz)*10)/10;const obj=modelMap.get(p.id).g;obj.position.set(p.x,p.y,p.z);obj.updateMatrixWorld(true);drawWires();selectionBox?.update();renderInspector();renderer.domElement.style.cursor='grabbing';e.stopImmediatePropagation()}}
 function onUp(e){if(e.button!==0)return;if(drag){if(drag.started){autoSave();updateUI()}drag=null;renderer.domElement.style.cursor='default';controls.enabled=true;return}if(hitStart&&Math.hypot(e.clientX-hitStart.x,e.clientY-hitStart.y)<6){if(tool==='wire'&&hitStart.hit.pin)pinClick(hitStart.hit.pin);else if(tool!=='orbit'&&hitStart.hit.id)selectPart(hitStart.hit.id);else if(tool==='select')selectPart(null)}hitStart=null;controls.enabled=true}
 function resetCam(view='iso'){selectedView=view;const t=mode==='test'?new T.Vector3(0,0,0):new T.Vector3(0,0,0);controls.target.copy(t);const aspect=camera.aspect;const scale=aspect<1.15?1.22:1;if(view==='top')camera.position.set(.01,29*scale,.01);else if(view==='front')camera.position.set(0,5.8,31*scale);else camera.position.set(11.5*scale,15.2*scale,16.8*scale);controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view))}
-function renderCatalog(){const query=$('search').value.toLowerCase().trim();const list=CATALOG.filter(d=>(filter==='Tất cả'||d.cat===filter)&& (d.name+' '+d.short+' '+d.cat).toLowerCase().includes(query));$('catalogCount').textContent=list.length;$('catalog').replaceChildren(...list.map(d=>{const b=document.createElement('button');b.className='part-card'+(stepAssets.has(d.id)?' imported-card':'');b.draggable=true;b.title='Thêm '+d.name;b.innerHTML='<span class="plus">+</span><div class="mini"><img alt="" src="'+thumbs[d.id]+'"></div><strong>'+d.name+'</strong><small>'+d.short+'</small>';b.addEventListener('click',()=>addPart(d.id));b.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',d.id);e.dataTransfer.effectAllowed='copy'});return b}));if(!list.length)$('catalog').textContent='Không tìm thấy linh kiện.'}
+function renderCatalog(){const query=$('search').value.toLowerCase().trim();const list=CATALOG.filter(d=>(filter==='Tất cả'||d.cat===filter)&& (d.name+' '+d.short+' '+d.cat).toLowerCase().includes(query));$('catalogCount').textContent=list.length;$('catalog').replaceChildren(...list.map(d=>{const b=document.createElement('button');b.className='part-card'+(stepAssets.has(d.id)?' imported-card':'');b.draggable=true;b.title='Thêm '+d.name;b.innerHTML='<span class="plus">+</span><div class="mini"><img alt="" src="'+thumbs[d.id]+'"></div><strong>'+d.name+'</strong><small>'+d.short+'</small>';b.addEventListener('click',()=>addPart(d.id));b.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',d.id);e.dataTransfer.effectAllowed='copy'});if(!stepAssets.has(d.id))return b;const wrap=document.createElement('div');wrap.className='imported-card-wrap';const menu=document.createElement('button');menu.type='button';menu.className='asset-menu';menu.textContent='⋮';menu.title='Quản lý mô hình';menu.setAttribute('aria-label','Quản lý mô hình '+stepAssets.get(d.id).name);menu.onclick=()=>openAssetManager(d.id);wrap.append(b,menu);return wrap}));if(!list.length)$('catalog').textContent='Không tìm thấy linh kiện.'}
 function renderCategories(){const categories=['Tất cả','Vi điều khiển','Mạch điện','Cảm biến','Động cơ','Cơ khí','Mô hình nhập'];$('filters').replaceChildren(...categories.map(s=>{const b=document.createElement('button');b.textContent=s;b.className=s===filter?'active':'';b.onclick=()=>{filter=s;renderCategories();renderCatalog()};return b}))}
 function renderInspector(){const p=state.parts.find(p=>p.id===selected);let panel=$('selection');panel.replaceChildren();if(!p){panel.innerHTML='<p class="selected-description">Chọn linh kiện trên bàn để xem và chỉnh thuộc tính.</p>';return}const d=defs[p.type];panel.innerHTML='<div class="part-identity"><img src="'+thumbs[p.type]+'" alt=""><div><strong>'+d.name+'</strong><small>'+d.short+'</small></div></div><p class="selected-description">'+d.desc+'</p><div class="properties"><span class="prop-label">Vị trí lắp ráp (cm)</span><div class="inputs"><label class="input-wrap"><span>X</span><input id="propX" type="number" step=".1" value="'+p.x.toFixed(1)+'"></label><label class="input-wrap"><span>Z</span><input id="propZ" type="number" step=".1" value="'+p.z.toFixed(1)+'"></label><label class="input-wrap"><span>Y</span><input id="propY" type="number" step=".1" min="0" value="'+p.y.toFixed(1)+'"></label><label class="input-wrap"><span>°</span><input id="propR" type="number" step="15" value="'+p.r+'"></label></div><span class="prop-label">Xoay linh kiện</span><div class="rot-row"><button id="leftRot">↶ 90°</button><button id="rightRot">↷ 90°</button></div><span class="prop-label">Chân kết nối</span><div class="pin-list" id="pinList"></div><span class="prop-label">Màu dây</span><div class="wire-color-row" id="wireColors"></div></div>';for(const [id,attr] of [['propX','x'],['propY','y'],['propZ','z'],['propR','r']])$(id).onchange=e=>{const v=Number(e.target.value);if(!Number.isFinite(v))return;stop(false);checkpoint();p[attr]=attr==='y'?Math.max(0,v):v;rebuild();updateUI();autoSave()};$('leftRot').onclick=()=>rotatePart(-90);$('rightRot').onclick=()=>rotatePart(90);const ps=[...pinMap.keys()].filter(k=>k.startsWith(p.id+':'));$('pinList').replaceChildren(...ps.map(key=>{let b=document.createElement('button');b.textContent=key.split(':')[1];b.className=pendingPin===key?'active':'';b.onclick=()=>{if(tool!=='wire')setMode('wire');pinClick(key)};return b}));if(!ps.length)$('pinList').textContent='Không có chân điện';$('wireColors').replaceChildren(...palette.map(color=>{const b=document.createElement('button');b.className='wire-swatch'+(color===wireColor?' active':'');b.style.backgroundColor=color;b.title='Chọn màu dây '+color;b.setAttribute('aria-label',b.title);b.onclick=()=>{wireColor=color;renderInspector()};return b}));if(stepAssets.has(p.type)){
  const props=document.createElement('section');props.className='step-properties';
@@ -186,6 +228,57 @@ function enterTest(){robotPosition.set(0,0,0);robotAngle=0;robotSpeed=0;$('testP
 function exitTest(){for(const o of testObjects)scene.remove(o);testObjects=[];assembly.position.set(0,0,0);assembly.rotation.set(0,0,0);grid.visible=true;$('testPrompt').hidden=true;pressed.clear();resetCam('iso')}
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.05);if(mode==='test'&&state.parts.some(p=>p.type==='chassis')){let f=(pressed.has('w')||pressed.has('arrowup')?1:0)-(pressed.has('s')||pressed.has('arrowdown')?1:0),r=(pressed.has('a')||pressed.has('arrowleft')?1:0)-(pressed.has('d')||pressed.has('arrowright')?1:0);robotAngle+=r*dt*1.6;robotSpeed=T.MathUtils.lerp(robotSpeed,f*4.5,.13);robotPosition.x=T.MathUtils.clamp(robotPosition.x+Math.sin(robotAngle)*robotSpeed*dt,-8.1,8.1);robotPosition.z=T.MathUtils.clamp(robotPosition.z+Math.cos(robotAngle)*robotSpeed*dt,-4.6,4.6);assembly.position.copy(robotPosition);assembly.rotation.y=robotAngle}
  controls.update();selectionBox?.update();if(!renderer.isSoftware||performance.now()-renderer.lastRender>45){renderer.lastRender=performance.now();renderer.render(scene,camera)}}
-function exportProject(){const blob=new Blob([JSON.stringify({...state,format:'robolab-project-v1'},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='robolab-project.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);notify('Đã xuất dự án JSON.')}
-function bind(){$('stepFile').onchange=e=>{if(e.target.files[0])handleStep(e.target.files[0])};$('stepFile').oncancel=()=>{$('stepStatus').textContent='Chưa chọn file. Hỗ trợ STEP/STP · tối đa 20 MB';};document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{if(mode==='test')setMode('build');if(b.dataset.tool==='wire')setMode('wire');else setTool(b.dataset.tool)});document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>resetCam(b.dataset.view));$('resetCamera').onclick=()=>resetCam('iso');$('search').oninput=renderCatalog;$('templates').onclick=()=>$('templateDialog').showModal();document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>{if(state.parts.length&&!confirm('Mở dự án mẫu sẽ thay thế dự án đang mở. Bạn có thể xuất JSON trước. Tiếp tục?'))return;$('templateDialog').close();template(b.dataset.template)});$('help').onclick=()=>$('helpDialog').showModal();$('save').onclick=()=>{autoSave();notify('Đã lưu dự án trên trình duyệt.')};$('export').onclick=exportProject;$('run').onclick=start;$('undo').onclick=undo;$('redo').onclick=redo;$('deletePart').onclick=removeSelected;$('collapseInspector').onclick=()=>selectPart(null);$('validate').onclick=()=>{const list=validateCircuit();showChecks(list);notify(list.some(x=>x.warn)?'Có vấn đề cần xem lại.':'Kiểm tra kết nối cơ bản hoàn tất.');log('Đã kiểm tra kết nối.',list.some(x=>x.warn)?'err':'ok')};$('tabSerial').onclick=()=>showTab('serial');$('tabCode').onclick=()=>showTab('code');$('tabNet').onclick=()=>showTab('net');$('clearConsole').onclick=()=>$('consoleBody').replaceChildren();$('code').oninput=e=>{state.code=e.target.value;autoSave()};$('resetCode').onclick=()=>{checkpoint();$('code').value=state.code=DEFAULT_CODE;autoSave();notify('Đã đặt lại sketch LED.')};window.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;const k=e.key.toLowerCase();if(mode==='test'&&['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();pressed.add(k)}if(k==='escape'){pendingPin=null;highlightSelection();updateWirePrompt()}if(k==='delete')removeSelected();if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?redo():undo()}});window.addEventListener('keyup',e=>pressed.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>pressed.clear())}
+async function exportProject(){
+ if(stepBusy)return;stepBusy=true;
+ try{
+  const project=JSON.parse(snapshot()),assets=[];
+  let total=0;
+  for(const id of new Set(project.parts.map(p=>p.type))){
+   const a=stepAssets.get(id);if(!a)continue;
+   if(!(a.original instanceof Blob))throw new Error('Thiếu file STEP gốc: '+a.name);
+   total+=a.original.size;if(total>30*1024*1024)throw new Error('Tổng file STEP vượt 30 MB.');
+   const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(a.original)});
+   assets.push({id,name:a.name,filename:a.original.name||'model.step',data});
+  }
+  downloadBlob(new Blob([JSON.stringify({format:'robolab-project-v2',project,assets})],{type:'application/json'}),'robolab-project.json');notify('Đã xuất dự án kèm STEP.');
+ }catch(e){notify(e.message);console.error(e)}finally{stepBusy=false;}
+}
+async function importProject(file){
+ if(stepBusy)return;stepBusy=true;
+ const input=$('projectFile');input.disabled=true;
+ try{
+  if(file.size>45*1024*1024)throw new Error('Dự án vượt 45 MB.');
+  const doc=JSON.parse(await file.text());
+  const project=doc.format==='robolab-project-v2'?doc.project:doc.format==='robolab-project-v1'?doc:null;
+  const entries=doc.format==='robolab-project-v2'?doc.assets:[];
+  if(!project||!Array.isArray(entries)||entries.length>100||!Array.isArray(project.parts)||project.parts.length>500||!Array.isArray(project.wires)||project.wires.length>2000||typeof project.title!=='string'||typeof project.code!=='string'||project.code.length>1000000)throw new Error('Cấu trúc dự án không hợp lệ.');
+  const mapping=new Map(),staged=[],ids=new Set();
+  for(const a of entries){
+   if(!a||typeof a.id!=='string'||!/^step-[a-f0-9]+$/.test(a.id)||mapping.has(a.id)||typeof a.name!=='string'||!a.name.trim()||a.name.length>255||typeof a.filename!=='string'||!/\.(step|stp)$/i.test(a.filename)||typeof a.data!=='string'||a.data.length>28000000)throw new Error('Dữ liệu STEP không hợp lệ.');
+   mapping.set(a.id,newStepId());
+  }
+  for(const p of project.parts){
+   if(!p||typeof p.id!=='string'||!/^p\d{1,9}$/.test(p.id)||ids.has(p.id)||typeof p.type!=='string'||(!mapping.has(p.type)&&!Object.hasOwn(defs,p.type))||!['x','y','z','r'].every(k=>Number.isFinite(p[k])&&Math.abs(p[k])<=100000)||!['rx','rz'].every(k=>p[k]===undefined||Number.isFinite(p[k])&&Math.abs(p[k])<=360000)|| (p.stepColor!==undefined&&!/^#[a-f0-9]{6}$/i.test(p.stepColor)))throw new Error('Linh kiện dự án không hợp lệ hoặc thiếu mô hình.');
+   ids.add(p.id);
+  }
+  for(const w of project.wires){if(!w||typeof w.id!=='string'||!/^w[\w-]+$/.test(w.id)||![w.a,w.b].every(k=>typeof k==='string'&&/^p\d{1,9}:[\w+.-]+$/.test(k)&&ids.has(k.split(':')[0]))||typeof w.color!=='string'||!/^#[a-f0-9]{6}$/i.test(w.color))throw new Error('Dây nối không hợp lệ.');}
+  if(!confirm('Mở dự án này sẽ thay thế bàn thực hành hiện tại. Tiếp tục?'))return;
+  $('stepStatus').textContent='Đang mở dự án…';
+  let total=0;
+  for(const a of entries){
+   const raw=atob(a.data);total+=raw.length;if(total>30*1024*1024)throw new Error('Tổng STEP vượt 30 MB.');
+   const original=new File([Uint8Array.from(raw,ch=>ch.charCodeAt(0))],a.filename);
+   const result=await importStep(original);
+   const asset={id:mapping.get(a.id),name:a.name,original,meshes:result.meshes,triangles:result.triangles};
+   const preview=makeStepModel(asset);asset.size=preview.size.toArray();preview.g.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose()}});
+   staged.push(asset);
+  }
+  await saveStepAssets(staged);
+  for(const asset of staged){registerStep(asset);refreshStepThumbnail(asset);}
+  const clean={title:project.title.slice(0,200),template:['blink','robot','blank'].includes(project.template)?project.template:'blank',code:project.code,parts:project.parts.map(p=>({id:p.id,type:mapping.get(p.type)||p.type,x:p.x,y:p.y,z:p.z,r:p.r,rx:p.rx||0,rz:p.rz||0,closed:!!p.closed,...(p.stepColor?{stepColor:p.stepColor}:{})})),wires:project.wires.map(w=>({id:w.id,a:w.a,b:w.b,color:w.color}))};
+  if(mode!=='build')setMode('build');history=[];future=[];selected=null;restore(JSON.stringify(clean));renderCatalog();resetCam('iso');$('stepStatus').textContent='Đã mở dự án.';notify('Đã mở dự án.');
+ }catch(e){$('stepStatus').textContent='Lỗi mở dự án: '+e.message;notify(e.message);console.error(e)}
+ finally{stepBusy=false;input.disabled=false;input.value='';}
+}
+function bind(){$('assetRename').onclick=()=>manageAsset('rename');$('assetDelete').onclick=()=>manageAsset('delete');$('assetDownload').onclick=()=>manageAsset('download');$('openProject').onclick=()=>{if(!stepBusy)$('projectFile').click()};$('projectFile').onchange=e=>{if(e.target.files[0])importProject(e.target.files[0])};$('stepFile').onchange=e=>{if(e.target.files[0])handleStep(e.target.files[0])};$('stepFile').oncancel=()=>{$('stepStatus').textContent='Chưa chọn file. Hỗ trợ STEP/STP · tối đa 20 MB';};document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{if(mode==='test')setMode('build');if(b.dataset.tool==='wire')setMode('wire');else setTool(b.dataset.tool)});document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>resetCam(b.dataset.view));$('resetCamera').onclick=()=>resetCam('iso');$('search').oninput=renderCatalog;$('templates').onclick=()=>$('templateDialog').showModal();document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>{if(state.parts.length&&!confirm('Mở dự án mẫu sẽ thay thế dự án đang mở. Bạn có thể xuất JSON trước. Tiếp tục?'))return;$('templateDialog').close();template(b.dataset.template)});$('help').onclick=()=>$('helpDialog').showModal();$('save').onclick=()=>{autoSave();notify('Đã lưu dự án trên trình duyệt.')};$('export').onclick=exportProject;$('run').onclick=start;$('undo').onclick=undo;$('redo').onclick=redo;$('deletePart').onclick=removeSelected;$('collapseInspector').onclick=()=>selectPart(null);$('validate').onclick=()=>{const list=validateCircuit();showChecks(list);notify(list.some(x=>x.warn)?'Có vấn đề cần xem lại.':'Kiểm tra kết nối cơ bản hoàn tất.');log('Đã kiểm tra kết nối.',list.some(x=>x.warn)?'err':'ok')};$('tabSerial').onclick=()=>showTab('serial');$('tabCode').onclick=()=>showTab('code');$('tabNet').onclick=()=>showTab('net');$('clearConsole').onclick=()=>$('consoleBody').replaceChildren();$('code').oninput=e=>{state.code=e.target.value;autoSave()};$('resetCode').onclick=()=>{checkpoint();$('code').value=state.code=DEFAULT_CODE;autoSave();notify('Đã đặt lại sketch LED.')};window.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;const k=e.key.toLowerCase();if(mode==='test'&&['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();pressed.add(k)}if(k==='escape'){pendingPin=null;highlightSelection();updateWirePrompt()}if(k==='delete')removeSelected();if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?redo():undo()}});window.addEventListener('keyup',e=>pressed.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>pressed.clear())}
 try{init3D();bind();try{for(const asset of await loadStepAssets()){registerStep(asset);refreshStepThumbnail(asset)}}catch(e){console.error('STEP storage:',e);$('stepStatus').textContent='Không đọc được bộ nhớ mô hình STEP.'}renderCategories();renderCatalog();let stored=null;try{stored=JSON.parse(localStorage.getItem('robolab-project-v1'))}catch{}if(stored?.parts&&stored?.wires&&typeof stored.code==='string'&&stored.parts.every(p=>defs[p.type])){state=stored;nextId=Math.max(0,...state.parts.map(p=>Number(p.id.replace('p',''))||0))+1;selected=state.parts[0]?.id||null;$('code').value=state.code;rebuild();updateUI();resetCam('iso');log('Đã khôi phục dự án cục bộ.','ok')}else{template('blink')}log('Sẵn sàng. Chọn Chạy mô phỏng để xem LED nhấp nháy.','ok')}catch(e){console.error(e);$('canvasHost').innerHTML='<div style="padding:80px 25px;color:#fff">Không thể khởi tạo mô hình 3D. Vui lòng sử dụng trình duyệt hỗ trợ WebGL và tải lại.</div>';log('Lỗi khởi tạo WebGL: '+e.message,'err')}
