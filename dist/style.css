@@ -24,3 +24,19 @@
 .step-import-status:empty{display:none}
 @media(max-width:820px){.step-import-panel{margin:0 8px 8px}.step-import-control{padding:7px;gap:5px}.step-import-control svg{width:15px;height:15px}}
 @media(max-width:470px){.step-import-control svg{display:none}.step-import-copy strong{font-size:11px}}
+
+/* STEP V2: let rows grow to fit model names and physical dimensions. */
+.catalog{grid-auto-rows:minmax(105px,auto);align-items:stretch;overflow-x:hidden}
+.part-card.imported-card{min-height:118px;padding:7px 8px}
+.part-card.imported-card .mini{height:56px}
+.part-card.imported-card strong,.part-card.imported-card small{overflow-wrap:anywhere;white-space:normal}
+.part-card.imported-card small{font-size:10px;line-height:1.4}
+.step-properties{margin:14px 15px 0;border-top:1px solid var(--line);padding-top:12px}
+.step-axis-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:7px 0 12px}
+.step-axis-grid input{min-width:0;width:100%;padding:7px 3px;background:transparent;border:0}
+.step-axis-grid .input-wrap span{padding-left:5px;font-size:11px;color:var(--muted)}
+.step-material-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:#cde3c0}
+.step-material-row input{width:32px;height:28px;background:transparent;border:1px solid var(--line);padding:2px;border-radius:4px;cursor:pointer}
+.step-material-row button{padding:5px 7px;background:#263a3b;border:1px solid #435951;border-radius:4px;font-size:11px}
+@media(max-width:820px){.catalog{grid-auto-rows:minmax(61px,auto)}.part-card.imported-card{min-height:68px;padding:5px}.part-card.imported-card .mini{height:42px}}
+@media(max-width:470px){.catalog{grid-auto-rows:minmax(90px,auto)}.part-card.imported-card{min-height:102px}.part-card.imported-card .mini{height:40px}}
