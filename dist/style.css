@@ -56,3 +56,15 @@
 #assetUsage,#assetDetails,#assetMessage{font-size:13px;overflow-wrap:anywhere}
 #assetMessage{color:#d7efbb;min-height:1em}
 #projectFile[hidden]{display:none}
+
+/* Rigid mechanical assembly inspector. */
+.assembly-properties{margin:14px 15px 12px;padding-top:12px;border-top:1px solid var(--line)}
+.assembly-properties h3{font-size:13px;color:#d7efbb;margin:0 0 7px}
+.assembly-properties p{font-size:12px;color:var(--muted);margin:0 0 9px;line-height:1.4}
+.assembly-properties select{width:100%;min-width:0;background:#14242b;border:1px solid #42575b;border-radius:6px;padding:8px;font-size:12px}
+.assembly-actions{display:grid;grid-template-columns:1fr;gap:6px;margin:8px 0}
+.assembly-actions button{padding:8px;background:#2d4335;border:1px solid #5d7b47;border-radius:6px;color:#d7efbb;font-size:12px;white-space:normal}
+.assembly-actions button:hover:not(:disabled){background:#405944}
+.assembly-joint{display:flex;align-items:center;gap:7px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px}
+.assembly-joint span{flex:1;min-width:0;overflow-wrap:anywhere}
+.assembly-joint button{padding:5px 7px;border:1px solid #785d56;border-radius:5px;color:#f0b9a9;background:#352b2c}
