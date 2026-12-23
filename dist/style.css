@@ -85,3 +85,14 @@
 .motion-control strong{font-size:12px;overflow-wrap:anywhere}
 .motion-control input[type=range]{padding:0;accent-color:#c5ed88;cursor:pointer}
 .motion-control p{font-size:11px}
+
+/* Assembly V4 precision controls */
+.precision-tools{position:absolute;top:55px;left:12px;right:12px;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:11px;pointer-events:none}
+.precision-tools label,.precision-tools #collisionStatus{background:#17282fee;border:1px solid #40545a;border-radius:6px;padding:5px 7px;pointer-events:auto}
+.precision-tools label{display:flex;align-items:center;gap:5px}
+.precision-tools input{accent-color:#c5ed88}
+.precision-tools select{background:#14242b;color:inherit;border:1px solid #42575b;border-radius:4px;font-size:11px;max-width:145px}
+.precision-tools #collisionStatus.collision-warning{color:#ffaaa0;border-color:#b75858}
+.precision-axis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.precision-axis button{padding:7px 3px;border:1px solid #526b49;border-radius:5px;background:#2d4335;color:#d7efbb;font-size:11px}
+.precision-result{overflow-wrap:anywhere;color:#d7efbb}
