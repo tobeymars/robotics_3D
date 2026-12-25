@@ -202,3 +202,10 @@
 .console.console-expanded{height:min(420px,48vh);min-height:110px}
 .console.console-expanded .sim-panel-v2{max-height:50%}
 @media(max-width:650px){.console-actions{gap:2px}.console-actions button{font-size:10px;padding:3px}.console-tabs button{white-space:normal}}
+
+/* Programming V4 */
+.drive-properties{display:grid;gap:6px;padding:8px 0;border-top:1px solid #40545a}
+.drive-properties label{display:grid;gap:4px;font-size:11px}
+.drive-properties select,.drive-properties input{min-width:0;width:100%;background:#14242b;border:1px solid #42575b;border-radius:4px;padding:6px;color:inherit}
+.drive-properties button{padding:6px;border:1px solid #526b49;border-radius:4px}
+#simJoints{display:grid;gap:4px;max-height:150px;overflow:auto}
