@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {ARENA,OBSTACLES,validateRobot,integrateRobot,blocked,rayDistance} from './modules/simulation/robot.js';
+import {ARENA,OBSTACLES,validateRobot,integrateRobot,footprintBlocked,forwardClearance} from './modules/simulation/robot.js';
 import {validateDrives,driveTarget,jointCommand} from './modules/simulation/drives.js';
 import {powered,motorChannels,motorState,servoState,echoDuration} from './modules/simulation/devices.js';
 import {PWM_PINS,outputValue,resolveNets,readNet,ledDuty} from './modules/simulation/signals.js';
@@ -198,10 +198,13 @@ void loop() {
  long duration = pulseIn(3, HIGH, 30000);
  float distance = duration * 0.0343 / 2;
  Serial.print("Distance: "); Serial.println(distance);
- if (duration > 0 && distance < 9) {
+ if ((duration > 0 && distance < 9) || robotClearance() < 2) {
   digitalWrite(6, LOW); digitalWrite(7, HIGH);
+  digitalWrite(10, LOW); digitalWrite(11, HIGH);
+  analogWrite(5, 150); analogWrite(9, 150); delay(1100);
   digitalWrite(10, HIGH); digitalWrite(11, LOW);
-  analogWrite(5, 180); analogWrite(9, 180); delay(1200);
+  analogWrite(5, 180); analogWrite(9, 180); delay(2200);
+  analogWrite(5, 0); analogWrite(9, 0); delay(100);
  } else {
   digitalWrite(6, HIGH); digitalWrite(7, LOW);
   digitalWrite(10, HIGH); digitalWrite(11, LOW);
@@ -912,12 +915,12 @@ function start(){
  try{runtime=hasUno?createRuntime(compileSketch(state.code),{
  mode(n,m){pinModes.set(n,m);if(m===1)signals[n]=0;else delete signals[n];applySignals();assertSignalSafety();},
  write(n,v,kind){if(pinModes.get(n)!==1)throw Error('Chân '+pinName(n)+' chưa được cấu hình OUTPUT.');const previous=signals[n]||0;signals[n]=outputValue(n,v,kind);trackTrigger(n,previous,signals[n]);applySignals();assertSignalSafety();},
- read:readSimPin,jointWrite:commandJoint,jointRead:readJoint,servo(s,action){if(action==='detach'){servoCommands.delete(s);}else{servoCommands.set(s,{pin:s.pin,angle:s.angle});}applySignals();},pulse:readEcho,print(s){log(s,'ok')}
+ read:readSimPin,jointWrite:commandJoint,jointRead:readJoint,robotClearance(){if(mode!=='test'||!activeRobot)throw Error('robotClearance cần xe trên sân thử.');return forwardClearance({x:robotPosition.x,z:robotPosition.z,angle:robotAngle},robotFootprint);},servo(s,action){if(action==='detach'){servoCommands.delete(s);}else{servoCommands.set(s,{pin:s.pin,angle:s.angle});}applySignals();},pulse:readEcho,print(s){log(s,'ok')}
  }):null;}catch(e){log('Lỗi sketch: '+e.message,'err');showTab('serial');notify(e.message);return;}
  try{beginMechanics();}catch(e){runtime=null;return notify(e.message);}running=true;paused=false;if(mode==='test')$('testPrompt').hidden=true;$('run').classList.add('running');$('run').innerHTML='■ &nbsp; Dừng mô phỏng';$('footerMessage').textContent='Đang mô phỏng logic';log('Bắt đầu mô phỏng Arduino V5.','ok');showTab('serial');applySignals();refreshSimulationPanel();if(runtime)advanceRuntime();
 }
 function stop(show=true){if(timer)clearTimeout(timer);timer=null;const was=running;running=false;paused=false;endMechanics();if(mode==='test')resetRobotPose();runtime=null;signals={};pinModes.clear();servoCommands.clear();sensorTriggers.clear();simElapsed=0;if($('run')){$('run').classList.remove('running');$('run').innerHTML='<span>▶</span> Chạy mô phỏng';$('footerMessage').textContent='Bàn thực hành sẵn sàng'}if(partsRoot)applySignals();refreshSimulationPanel();if(was&&show)log('Đã dừng mô phỏng.');}
-let activeRobot=null,robotRadius=7,robotHit=false,robotDistance=0,robotBeam=null,robotMonitorAt=0;
+let activeRobot=null,robotFootprint={cx:0,cz:0,hx:6,hz:5},robotHit=false,robotDistance=0,robotBeam=null,robotMonitorAt=0;
 function configureRobot(){
  const motors=state.parts.filter(p=>p.type==='motor'),chassis=state.parts.filter(p=>p.type==='chassis');
  if(chassis.length!==1||motors.length!==2)return notify('Cần đúng một khung xe và hai Motor.');
@@ -930,9 +933,11 @@ function robotSensorDistance(p){
  const g=modelMap.get(p.id)?.g;if(!g)return null;
  assembly.updateMatrixWorld(true);
  const origin=g.localToWorld(new T.Vector3(0,.94,-.13)),dir=new T.Vector3(0,1,0).transformDirection(g.matrixWorld);
- const ray=new T.Raycaster(origin,dir,0,400);for(const o of testObjects)o.updateWorldMatrix(true,false);const hit=ray.intersectObjects(testObjects,false)[0];const distance=hit?Math.max(2,hit.distance):null;
- if(robotBeam){const end=origin.clone().addScaledVector(dir,distance??40);robotBeam.geometry.attributes.position.setXYZ(0,origin.x,origin.y,origin.z);robotBeam.geometry.attributes.position.setXYZ(1,end.x,end.y,end.z);robotBeam.geometry.attributes.position.needsUpdate=true;robotBeam.visible=true;}
- return distance;
+ let nearest=Infinity;const pos=robotBeam?.geometry.attributes.position;for(const o of testObjects)o.updateWorldMatrix(true,false);
+ const axis=new T.Vector3(0,0,1).transformDirection(g.matrixWorld);
+ for(let i=0;i<7;i++){const rayDir=dir.clone().applyAxisAngle(axis,(i-3)*5*Math.PI/180);const ray=new T.Raycaster(origin,rayDir,0,400);const hit=ray.intersectObjects(testObjects,false)[0];if(hit)nearest=Math.min(nearest,hit.distance);if(pos){const end=origin.clone().addScaledVector(rayDir,hit?.distance??40);pos.setXYZ(i*2,origin.x,origin.y,origin.z);pos.setXYZ(i*2+1,end.x,end.y,end.z);}}
+ if(pos){pos.needsUpdate=true;robotBeam.visible=true;}
+ return Number.isFinite(nearest)?Math.max(2,nearest):null;
 }
 function refreshRobotMonitor(){
  const el=$('robotMonitor');if(!el)return;
@@ -948,7 +953,7 @@ function advanceRobot(dt){
  if(!activeRobot)return;
  const cfg=activeRobot,l=(deviceStates.get(cfg.left)?.speed||0)*cfg.leftSign*cfg.speed,r=(deviceStates.get(cfg.right)?.speed||0)*cfg.rightSign*cfg.speed;
  const p={x:robotPosition.x,z:robotPosition.z,angle:robotAngle},next=integrateRobot(p,l,r,cfg.track,dt);
- const hit=blocked(next,robotRadius);
+ const hit=footprintBlocked(next,robotFootprint);
  if(hit){if(!robotHit)log('Sân thử: va chạm, chặn di chuyển.','err');robotHit=true;}
  else{robotHit=false;robotDistance+=Math.hypot(next.x-p.x,next.z-p.z);robotPosition.set(next.x,0,next.z);robotAngle=next.angle;}
  assembly.position.copy(robotPosition);assembly.rotation.y=robotAngle;assembly.updateMatrixWorld(true);
@@ -962,8 +967,8 @@ function enterTest(){
  for(const x of [-ARENA.x-.5,ARENA.x+.5])testObjects.push(meshBox(scene,1,3,2*ARENA.z+2,x,1.5,0,wall));
  for(const z of [-ARENA.z-.5,ARENA.z+.5])testObjects.push(meshBox(scene,2*ARENA.x+2,3,1,0,1.5,z,wall));
  for(const o of OBSTACLES)testObjects.push(meshBox(scene,o.hx*2,3,o.hz*2,o.x,1.5,o.z,obstacle));
- const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute([0,0,0,0,0,0],3));robotBeam=new T.Line(geometry,new T.LineBasicMaterial({color:0xc5ed88}));robotBeam.frustumCulled=false;robotBeam.visible=false;scene.add(robotBeam);
- robotRadius=7;if(activeRobot){const bounds=new T.Box3().setFromObject(partsRoot);robotRadius=Math.hypot(Math.max(Math.abs(bounds.min.x),Math.abs(bounds.max.x)),Math.max(Math.abs(bounds.min.z),Math.abs(bounds.max.z)));robotRadius=Math.max(2,robotRadius);}
+ const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(new Float32Array(42),3));robotBeam=new T.LineSegments(geometry,new T.LineBasicMaterial({color:0xc5ed88}));robotBeam.frustumCulled=false;robotBeam.visible=false;scene.add(robotBeam);
+ robotFootprint={cx:0,cz:0,hx:6,hz:5};if(activeRobot){const bounds=new T.Box3().setFromObject(partsRoot);if(!bounds.isEmpty())robotFootprint={cx:(bounds.min.x+bounds.max.x)/2,cz:(bounds.min.z+bounds.max.z)/2,hx:(bounds.max.x-bounds.min.x)/2+.05,hz:(bounds.max.z-bounds.min.z)/2+.05};}
  $('testPromptText').textContent=activeRobot?'Xe V5: bấm Chạy mô phỏng để chạy bằng Arduino.':'Chưa cấu hình xe. Mở mẫu Robot 2 bánh V5 hoặc cấu hình trong Lắp ráp.';
  grid.visible=false;resetCam('top');controls.target.set(0,0,0);controls.update();showTab('serial');refreshRobotMonitor();log('Sân thử V5: chuyển động theo PWM, cảm biến tia 3D theo hướng mắt.');
 }
