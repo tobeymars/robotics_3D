@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {ARENA,OBSTACLES,validateRobot,integrateRobot,footprintBlocked,forwardClearance} from './modules/simulation/robot.js';
+import {ARENA,OBSTACLES,validateRobot,integrateRobot,footprintBlocked,forwardClearance,stuckTime} from './modules/simulation/robot.js';
 import {validateDrives,driveTarget,jointCommand} from './modules/simulation/drives.js';
 import {powered,motorChannels,motorState,servoState,echoDuration} from './modules/simulation/devices.js';
 import {PWM_PINS,outputValue,resolveNets,readNet,ledDuty} from './modules/simulation/signals.js';
@@ -187,7 +187,9 @@ function template(name){stop(false);sensorDistances.clear();history=[];future=[]
  wire(d,'OUT1',a,'+');wire(d,'OUT2',a,'-','#30404c');wire(d,'OUT3',b,'+');wire(d,'OUT4',b,'-','#30404c');
  wire(u,'5V',s,'VCC');wire(u,'GND',s,'GND','#30404c');wire(u,'D2',s,'TRIG','#eab650');wire(u,'D3',s,'ECHO','#559bd2');
  state.robot={chassis:ch.id,left:a.id,right:b.id,leftSign:1,rightSign:1,track:11.78,speed:6};
- state.code=`void setup() {
+ state.code=`int turnSide = 0;
+int attempts = 0;
+void setup() {
  pinMode(5, OUTPUT); pinMode(6, OUTPUT); pinMode(7, OUTPUT);
  pinMode(9, OUTPUT); pinMode(10, OUTPUT); pinMode(11, OUTPUT);
  pinMode(2, OUTPUT); pinMode(3, INPUT); Serial.begin(9600);
@@ -197,18 +199,45 @@ void loop() {
  digitalWrite(2, HIGH); delayMicroseconds(10); digitalWrite(2, LOW);
  long duration = pulseIn(3, HIGH, 30000);
  float distance = duration * 0.0343 / 2;
- Serial.print("Distance: "); Serial.println(distance);
- if ((duration > 0 && distance < 9) || robotClearance() < 2) {
+ int stuck = robotStuck();
+ float clearance = robotClearance();
+ if (stuck || (duration > 0 && distance < 9) || clearance < 2) {
+  if (stuck) Serial.println("Robot bi ket - thoat ket");
+  else Serial.println("Vat can - lui va quet lai");
+  analogWrite(5, 0); analogWrite(9, 0); delay(100);
   digitalWrite(6, LOW); digitalWrite(7, HIGH);
   digitalWrite(10, LOW); digitalWrite(11, HIGH);
   analogWrite(5, 150); analogWrite(9, 150); delay(1100);
-  digitalWrite(10, HIGH); digitalWrite(11, LOW);
-  analogWrite(5, 180); analogWrite(9, 180); delay(2200);
   analogWrite(5, 0); analogWrite(9, 0); delay(100);
+  attempts = attempts + 1;
+  if (attempts % 2 == 0) turnSide = 1 - turnSide;
+  int scans = 0;
+  int found = 0;
+  while (scans < 8 && found == 0) {
+   if (turnSide == 0) {
+    digitalWrite(6, LOW); digitalWrite(7, HIGH);
+    digitalWrite(10, HIGH); digitalWrite(11, LOW);
+   } else {
+    digitalWrite(6, HIGH); digitalWrite(7, LOW);
+    digitalWrite(10, LOW); digitalWrite(11, HIGH);
+   }
+   analogWrite(5, 180); analogWrite(9, 180); delay(650);
+   int turnStuck = robotStuck();
+   analogWrite(5, 0); analogWrite(9, 0); delay(100);
+   digitalWrite(2, LOW); delayMicroseconds(2);
+   digitalWrite(2, HIGH); delayMicroseconds(10); digitalWrite(2, LOW);
+   duration = pulseIn(3, HIGH, 30000);
+   distance = duration * 0.0343 / 2;
+   if (robotClearance() > 3 && (duration == 0 || distance >= 9)) found = 1;
+   if (turnStuck) turnSide = 1 - turnSide;
+   scans = scans + 1;
+  }
+  if (found) Serial.println("Da tim duong trong");
+  else Serial.println("Chua tim duong - thu lai");
  } else {
   digitalWrite(6, HIGH); digitalWrite(7, LOW);
   digitalWrite(10, HIGH); digitalWrite(11, LOW);
-  analogWrite(5, 180); analogWrite(9, 180); delay(150);
+  analogWrite(5, 160); analogWrite(9, 160); delay(150);
  }
 }`;selected=ch.id;
  }
@@ -915,19 +944,19 @@ function start(){
  try{runtime=hasUno?createRuntime(compileSketch(state.code),{
  mode(n,m){pinModes.set(n,m);if(m===1)signals[n]=0;else delete signals[n];applySignals();assertSignalSafety();},
  write(n,v,kind){if(pinModes.get(n)!==1)throw Error('Chân '+pinName(n)+' chưa được cấu hình OUTPUT.');const previous=signals[n]||0;signals[n]=outputValue(n,v,kind);trackTrigger(n,previous,signals[n]);applySignals();assertSignalSafety();},
- read:readSimPin,jointWrite:commandJoint,jointRead:readJoint,robotClearance(){if(mode!=='test'||!activeRobot)throw Error('robotClearance cần xe trên sân thử.');return forwardClearance({x:robotPosition.x,z:robotPosition.z,angle:robotAngle},robotFootprint);},servo(s,action){if(action==='detach'){servoCommands.delete(s);}else{servoCommands.set(s,{pin:s.pin,angle:s.angle});}applySignals();},pulse:readEcho,print(s){log(s,'ok')}
+ read:readSimPin,jointWrite:commandJoint,jointRead:readJoint,robotStuck(){return robotStall>=1.5?1:0;},robotClearance(){if(mode!=='test'||!activeRobot)throw Error('robotClearance cần xe trên sân thử.');return forwardClearance({x:robotPosition.x,z:robotPosition.z,angle:robotAngle},robotFootprint);},servo(s,action){if(action==='detach'){servoCommands.delete(s);}else{servoCommands.set(s,{pin:s.pin,angle:s.angle});}applySignals();},pulse:readEcho,print(s){log(s,'ok')}
  }):null;}catch(e){log('Lỗi sketch: '+e.message,'err');showTab('serial');notify(e.message);return;}
  try{beginMechanics();}catch(e){runtime=null;return notify(e.message);}running=true;paused=false;if(mode==='test')$('testPrompt').hidden=true;$('run').classList.add('running');$('run').innerHTML='■ &nbsp; Dừng mô phỏng';$('footerMessage').textContent='Đang mô phỏng logic';log('Bắt đầu mô phỏng Arduino V5.','ok');showTab('serial');applySignals();refreshSimulationPanel();if(runtime)advanceRuntime();
 }
 function stop(show=true){if(timer)clearTimeout(timer);timer=null;const was=running;running=false;paused=false;endMechanics();if(mode==='test')resetRobotPose();runtime=null;signals={};pinModes.clear();servoCommands.clear();sensorTriggers.clear();simElapsed=0;if($('run')){$('run').classList.remove('running');$('run').innerHTML='<span>▶</span> Chạy mô phỏng';$('footerMessage').textContent='Bàn thực hành sẵn sàng'}if(partsRoot)applySignals();refreshSimulationPanel();if(was&&show)log('Đã dừng mô phỏng.');}
-let activeRobot=null,robotFootprint={cx:0,cz:0,hx:6,hz:5},robotHit=false,robotDistance=0,robotBeam=null,robotMonitorAt=0;
+let activeRobot=null,robotFootprint={cx:0,cz:0,hx:6,hz:5},robotHit=false,robotStall=0,robotDistance=0,robotBeam=null,robotMonitorAt=0;
 function configureRobot(){
  const motors=state.parts.filter(p=>p.type==='motor'),chassis=state.parts.filter(p=>p.type==='chassis');
  if(chassis.length!==1||motors.length!==2)return notify('Cần đúng một khung xe và hai Motor.');
  const left=motors.slice().sort((a,b)=>a.x-b.x)[0],right=motors.find(p=>p!==left);
  try{const cfg=validateRobot({chassis:chassis[0].id,left:left.id,right:right.id,leftSign:1,rightSign:1,track:Math.max(2,Math.abs(left.x-right.x)+4.48),speed:6},state.parts,joints(),motionJoints(),drives());stop(false);checkpoint();state.robot=cfg;autoSave();updateUI();notify('Đã cấu hình xe hai bánh theo vị trí X trái/phải.');}catch(e){notify(e.message);}
 }
-function resetRobotPose(){robotPosition.set(0,0,0);robotAngle=0;robotSpeed=0;robotHit=false;robotDistance=0;if(assembly){assembly.position.set(0,0,0);assembly.rotation.y=0;assembly.updateMatrixWorld(true);}if(robotBeam)robotBeam.visible=false;}
+function resetRobotPose(){robotPosition.set(0,0,0);robotAngle=0;robotSpeed=0;robotHit=false;robotStall=0;robotDistance=0;if(assembly){assembly.position.set(0,0,0);assembly.rotation.y=0;assembly.updateMatrixWorld(true);}if(robotBeam)robotBeam.visible=false;}
 function robotSensorDistance(p){
  if(mode!=='test'||!activeRobot)return sensorDistances.get(p.id)??50;
  const g=modelMap.get(p.id)?.g;if(!g)return null;
@@ -946,7 +975,7 @@ function refreshRobotMonitor(){
  $('robotConfigStatus').textContent=cfg?'Trái '+name(cfg.left)+' · Phải '+name(cfg.right)+' · '+cfg.speed+' cm/s':'Chưa cấu hình xe';
  $('robotConfigure').disabled=running||mode!=='build';
  $('robotPositionInfo').textContent='X '+robotPosition.x.toFixed(1)+' · Z '+robotPosition.z.toFixed(1)+' cm · '+Math.round(robotAngle*180/Math.PI)+'°';
- $('robotDriveInfo').textContent=robotHit?'Va chạm – chặn chuyển động':running&&activeRobot?(paused?'Tạm dừng':'Đã đi '+robotDistance.toFixed(1)+' cm'):'Dừng';
+ $('robotDriveInfo').textContent=robotStall>=1.5?'Bị kẹt ≥ 1.5 giây':robotHit?'Va chạm – chặn chuyển động':running&&activeRobot?(paused?'Tạm dừng':'Đã đi '+robotDistance.toFixed(1)+' cm'):'Dừng';
  $('robotDriveInfo').classList.toggle('robot-hit',robotHit);
 }
 function advanceRobot(dt){
@@ -956,6 +985,7 @@ function advanceRobot(dt){
  const hit=footprintBlocked(next,robotFootprint);
  if(hit){if(!robotHit)log('Sân thử: va chạm, chặn di chuyển.','err');robotHit=true;}
  else{robotHit=false;robotDistance+=Math.hypot(next.x-p.x,next.z-p.z);robotPosition.set(next.x,0,next.z);robotAngle=next.angle;}
+ const oldStall=robotStall;robotStall=stuckTime(robotStall,dt,l,r,p,{x:robotPosition.x,z:robotPosition.z,angle:robotAngle},cfg.track);if(oldStall<1.5&&robotStall>=1.5)log('Robot bị kẹt trên 1.5 giây.','err');
  assembly.position.copy(robotPosition);assembly.rotation.y=robotAngle;assembly.updateMatrixWorld(true);
  if(performance.now()-robotMonitorAt>150){robotMonitorAt=performance.now();refreshRobotMonitor();const s=state.parts.find(p=>p.type==='sensor');if(s)robotSensorDistance(s);}
 }
