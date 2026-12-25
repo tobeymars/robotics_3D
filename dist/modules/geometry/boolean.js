@@ -21,7 +21,7 @@ class Node{
  clipTo(n){this.p=n.clip(this.p);this.f?.clipTo(n);this.b?.clipTo(n);}
  all(){return this.p.concat(this.f?.all()||[],this.b?.all()||[]);}
 }
-function polygons(p,transform){const {g}=makeGeometryModel(p.type,p.geometry);const geo=g.children[0].geometry,attr=geo.getAttribute('position'),idx=geo.index,arr=[];try{for(let i=0;i<(idx?.count||attr.count);i+=3){const v=[0,1,2].map(j=>new T.Vector3().fromBufferAttribute(attr,idx?idx.getX(i+j):i+j).applyMatrix4(transform));const q=poly(v);if(q)arr.push(q);}return arr;}finally{geo.dispose();g.children[0].material.dispose();}}
+function polygons(p,transform){const {g}=p.booleanMesh?meshModel(p.booleanMesh,p.geometry?.color||'#aab8c3'):makeGeometryModel(p.type,p.geometry);const geo=g.children[0].geometry,attr=geo.getAttribute('position'),idx=geo.index,arr=[];try{for(let i=0;i<(idx?.count||attr.count);i+=3){const v=[0,1,2].map(j=>new T.Vector3().fromBufferAttribute(attr,idx?idx.getX(i+j):i+j).applyMatrix4(transform));const q=poly(v);if(q)arr.push(q);}return arr;}finally{geo.dispose();g.children[0].material.dispose();}}
 export function booleanMesh(a,b,op){
  budget=0;const A=new Node(polygons(a,new T.Matrix4())),B=new Node(polygons(b,pose(a).invert().multiply(pose(b))));
  if(op==='union'){A.clipTo(B);B.clipTo(A);B.invert();B.clipTo(A);B.invert();A.build(B.all());}
