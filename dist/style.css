@@ -228,3 +228,8 @@
 .robot-monitor-body button{padding:5px;border:1px solid #506958;border-radius:4px;margin:2px}
 #robotDriveInfo{color:#c5ed88}
 #robotDriveInfo.robot-hit{color:#ff9797}
+
+/* V5 arena hint: never overlay the center of the arena */
+#testPrompt.arena-hint{position:absolute;left:16px;bottom:48px;top:auto;transform:none;display:flex;align-items:center;gap:8px;max-width:min(360px,calc(100% - 32px));padding:6px 8px;background:#17282fe8;color:#c5ed88;border:1px solid #506958;border-radius:6px;font-size:11px;z-index:5;box-shadow:none;text-align:left}
+#testPrompt[hidden]{display:none}
+#dismissTestPrompt{flex-shrink:0;font-size:18px;line-height:1;padding:2px 5px;border-radius:3px;color:inherit}
