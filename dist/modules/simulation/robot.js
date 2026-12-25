@@ -24,3 +24,14 @@ export function rayDistance(x,z,dx,dz,obstacles=OBSTACLES){
  for(const o of boxes){let lo=0,hi=Infinity;for(const [p,d,c,h] of [[x,dx,o.x,o.hx],[z,dz,o.z,o.hz]]){if(Math.abs(d)<1e-9){if(Math.abs(p-c)>h){lo=Infinity;break;}}else{const a=(c-h-p)/d,b=(c+h-p)/d;lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));}}if(lo<=hi&&hi>=0)best=Math.min(best,lo);}
  return best<=400?Math.max(2,best):null;
 }
+
+// Conservative swept footprint clearance along the vehicle's forward direction.
+// Separate from the physical sonar: distance from the current body to first blocked pose.
+export function forwardClearance(p,radius,max=20){
+ const step=.2;
+ for(let d=0;d<=max;d+=step){
+  const q={x:p.x+Math.sin(p.angle)*d,z:p.z+Math.cos(p.angle)*d};
+  if(blocked(q,radius))return d;
+ }
+ return max;
+}
