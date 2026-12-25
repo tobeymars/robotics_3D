@@ -1,7 +1,7 @@
 // Educational Arduino subset. No eval, JS execution, or native compilation.
 const TYPES=new Set(['int','long','unsigned','float','double','bool','byte','char','String','Servo']);
 const CONST=Object.freeze({HIGH:1,LOW:0,INPUT:0,OUTPUT:1,INPUT_PULLUP:2,LED_BUILTIN:13,true:1,false:0,A0:14,A1:15,A2:16,A3:17,A4:18,A5:19});
-const CALLS=new Set(['pinMode','digitalWrite','digitalRead','analogWrite','analogRead','delay','delayMicroseconds','pulseIn','jointWrite','jointRead','robotClearance','millis','Serial.begin','Serial.print','Serial.println']);
+const CALLS=new Set(['pinMode','digitalWrite','digitalRead','analogWrite','analogRead','delay','delayMicroseconds','pulseIn','jointWrite','jointRead','robotClearance','robotStuck','millis','Serial.begin','Serial.print','Serial.println']);
 export function compileSketch(source){
  if(typeof source!=='string'||source.length>50000)throw Error('Sketch vượt giới hạn 50.000 ký tự.');
  source=source.replace(/^\s*#include\s*[<"]Servo\.h[>"]\s*$/gm,m=>m.replace(/[^\n]/g,' '));
@@ -35,6 +35,7 @@ export function createRuntime(program,io){
  if(e.k==='bin'){const a=evalExpr(e.a);if(e.op==='&&')return Number(!!a&&!!evalExpr(e.b));if(e.op==='||')return Number(!!a||!!evalExpr(e.b));const b=evalExpr(e.b);switch(e.op){case '+':return typeof a==='string'||typeof b==='string'?String(a+b).slice(0,4096):a+b;case '-':return a-b;case '*':return a*b;case '/':if(!b)throw Error('Chia cho 0.');return a/b;case '%':if(!b)throw Error('Chia cho 0.');return a%b;case '==':return Number(a===b);case '!=':return Number(a!==b);case '<':return Number(a<b);case '>':return Number(a>b);case '<=':return Number(a<=b);case '>=':return Number(a>=b);}}
  const a=e.args.map(evalExpr),n=e.name,arity=k=>{if(a.length!==k)throw Error(n+' cần '+k+' đối số.');},pin=()=>{const p=a[0];if(!Number.isInteger(p)||p<0||p>19)throw Error('Chân Arduino không hợp lệ: '+p);return p;};
  if(n==='jointWrite'||n==='jointRead'){arity(n==='jointWrite'?2:1);if(!Number.isInteger(a[0])||a[0]<1)throw Error('Số thứ tự khớp phải từ 1.');if(n==='jointRead')return io.jointRead(a[0]);io.jointWrite(a[0],a[1]);return 0;}
+ if(n==='robotStuck'){arity(0);return io.robotStuck?.()??0;}
  if(n==='robotClearance'){arity(0);if(!io.robotClearance)throw Error('robotClearance chỉ dùng trong RoboLab.');return io.robotClearance();}
  if(n==='millis'){arity(0);return elapsed;}
  if(n==='delay'||n==='delayMicroseconds')throw Error(n+'() phải là câu lệnh riêng.');
