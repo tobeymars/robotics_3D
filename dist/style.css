@@ -171,3 +171,14 @@
 .sim-input select,.sim-input input{background:#14242b;border:1px solid #42575b;border-radius:4px;padding:4px;color:inherit}
 .sim-input input{width:65px}
 .sim-panel small{color:#a6bdba}
+
+/* Programming V2 — input controls always above pin details */
+.sim-panel-v2{max-height:65%;padding:5px 12px;flex-shrink:0}
+.sim-panel-v2 .sim-controls{margin:2px 0 4px}
+.sim-panel-v2 .sim-input{margin:3px 0;gap:7px}
+.sim-panel-v2 #simPower{color:#b5c9a9}
+.sim-panel-v2 #simInputState{display:block;margin:2px 0}
+.sim-pin-details summary{padding:4px 0}
+.sim-pin-details .sim-pins{grid-template-columns:repeat(auto-fit,minmax(112px,1fr));max-height:110px;overflow:auto}
+.sim-pin-row{white-space:nowrap}
+.sim-pin-value{font-variant-numeric:tabular-nums}
