@@ -174,7 +174,7 @@ function template(name){stop(false);sensorDistances.clear();history=[];future=[]
  if(name==='blink'){state.title='Arduino · Đèn nhấp nháy';const u=part('uno',-4.6,.2),b=part('bread',3.45,.2),r=part('resistor',2.0,-.85,.39),led=part('led',4.25,-.8,.39);state.parts=[u,b,r,led];state.wires=[{id:'w1',a:u.id+':D13',b:r.id+':1',color:'#e75353'},{id:'w2',a:r.id+':2',b:led.id+':A',color:'#eab650'},{id:'w3',a:led.id+':K',b:u.id+':GND',color:'#30404c'}];selected=u.id}
  else if(name==='robot'){
  state.title='Robot V5 · Xe tự tránh vật cản';
- const ch=part('chassis',0,0,.95),u=part('uno',-1,-.8,1.28),a=part('motor',-3.65,0,.8,180),b=part('motor',3.65,0,.8,0),w1=part('wheel',-5.89,0,0,0),w2=part('wheel',5.89,0,0,0),d=part('driver',1.8,-2.1,1.28),p=part('battery',0,2.25,1.28),s=part('sensor',0,4.1,1.28);
+ const ch=part('chassis',0,0,.95),u=part('uno',-1,-.8,1.28),a=part('motor',-3.65,0,.8,180),b=part('motor',3.65,0,.8,0),w1=part('wheel',-5.89,0,0,0),w2=part('wheel',5.89,0,0,0),d=part('driver',1.8,-2.1,1.28),p=part('battery',0,2.25,1.28),s=part('sensor',0,4.1,2.15);s.rx=90;
  state.parts=[ch,u,a,b,w1,w2,d,p,s];state.joints=[u,a,b,d,p,s].map(q=>({a:q.id,b:ch.id}));state.anchors=[];state.motionJoints=[];state.drives=[];
  for(const [motor,wheel,sign] of [[a,w1,-1],[b,w2,1]]){
   const anchor=(partId,name,x,y,z)=>({id:'a'+newStepId().slice(5),partId,name,x,y,z});
@@ -929,8 +929,8 @@ function robotSensorDistance(p){
  if(mode!=='test'||!activeRobot)return sensorDistances.get(p.id)??50;
  const g=modelMap.get(p.id)?.g;if(!g)return null;
  assembly.updateMatrixWorld(true);
- const origin=g.localToWorld(new T.Vector3(0,.7,.9)),dir=new T.Vector3(0,0,1).transformDirection(g.matrixWorld);
- const distance=rayDistance(origin.x,origin.z,dir.x,dir.z);
+ const origin=g.localToWorld(new T.Vector3(0,.94,-.13)),dir=new T.Vector3(0,1,0).transformDirection(g.matrixWorld);
+ const ray=new T.Raycaster(origin,dir,0,400);for(const o of testObjects)o.updateWorldMatrix(true,false);const hit=ray.intersectObjects(testObjects,false)[0];const distance=hit?Math.max(2,hit.distance):null;
  if(robotBeam){const end=origin.clone().addScaledVector(dir,distance??40);robotBeam.geometry.attributes.position.setXYZ(0,origin.x,origin.y,origin.z);robotBeam.geometry.attributes.position.setXYZ(1,end.x,end.y,end.z);robotBeam.geometry.attributes.position.needsUpdate=true;robotBeam.visible=true;}
  return distance;
 }
@@ -959,13 +959,13 @@ function enterTest(){
  try{activeRobot=validateRobot(state.robot,state.parts,joints(),motionJoints(),drives());}catch(e){activeRobot=null;notify(e.message);}
  // Arena and sonar share the same geometry data.
  const wall=mat('#c1a564'),obstacle=mat('#c7774d');
- for(const x of [-ARENA.x-.5,ARENA.x+.5])testObjects.push(meshBox(scene,1,2,2*ARENA.z+2,x,1,0,wall));
- for(const z of [-ARENA.z-.5,ARENA.z+.5])testObjects.push(meshBox(scene,2*ARENA.x+2,2,1,0,1,z,wall));
+ for(const x of [-ARENA.x-.5,ARENA.x+.5])testObjects.push(meshBox(scene,1,3,2*ARENA.z+2,x,1.5,0,wall));
+ for(const z of [-ARENA.z-.5,ARENA.z+.5])testObjects.push(meshBox(scene,2*ARENA.x+2,3,1,0,1.5,z,wall));
  for(const o of OBSTACLES)testObjects.push(meshBox(scene,o.hx*2,3,o.hz*2,o.x,1.5,o.z,obstacle));
  const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute([0,0,0,0,0,0],3));robotBeam=new T.Line(geometry,new T.LineBasicMaterial({color:0xc5ed88}));robotBeam.frustumCulled=false;robotBeam.visible=false;scene.add(robotBeam);
  robotRadius=7;if(activeRobot){const bounds=new T.Box3().setFromObject(partsRoot);robotRadius=Math.hypot(Math.max(Math.abs(bounds.min.x),Math.abs(bounds.max.x)),Math.max(Math.abs(bounds.min.z),Math.abs(bounds.max.z)));robotRadius=Math.max(2,robotRadius);}
  $('testPrompt').textContent=activeRobot?'Xe V5: bấm Chạy mô phỏng để chạy bằng Arduino.':'Chưa cấu hình xe. Mở mẫu Robot 2 bánh V5 hoặc cấu hình trong Lắp ráp.';
- grid.visible=false;resetCam('top');controls.target.set(0,0,0);controls.update();showTab('serial');refreshRobotMonitor();log('Sân thử V5: chuyển động theo PWM, cảm biến tia 2D.');
+ grid.visible=false;resetCam('top');controls.target.set(0,0,0);controls.update();showTab('serial');refreshRobotMonitor();log('Sân thử V5: chuyển động theo PWM, cảm biến tia 3D theo hướng mắt.');
 }
 function exitTest(){if(robotBeam){scene.remove(robotBeam);robotBeam.geometry.dispose();robotBeam.material.dispose();robotBeam=null;}activeRobot=null;resetRobotPose();for(const o of testObjects)scene.remove(o);testObjects=[];assembly.position.set(0,0,0);assembly.rotation.set(0,0,0);grid.visible=true;$('testPrompt').hidden=true;pressed.clear();resetCam('iso')}
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.05);if(running&&!paused){try{advanceMechanics(dt);}catch(e){log(e.message,'err');stop(false);notify(e.message);}}if(running&&!paused)for(const [id,d] of deviceStates){const rotor=modelMap.get(id)?.extras.rotor;if(rotor&&d.speed)rotor.rotation.x=(rotor.rotation.x+d.speed*dt*15)%(Math.PI*2);}if(mode==='test'&&running&&!paused&&activeRobot){try{advanceRobot(dt);}catch(e){log(e.message,'err');stop(false);notify(e.message);}}
