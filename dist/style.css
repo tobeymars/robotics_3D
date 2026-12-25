@@ -136,3 +136,19 @@
 .machining-properties label{display:grid;gap:5px;font-size:12px}
 .machining-properties .anchor-properties{padding-top:12px!important;border-top:1px solid #40545a!important;margin-top:8px!important}
 .machining-properties .assembly-actions button:nth-child(2){background:#c5ed88;color:#192a21;font-weight:600}
+
+/* Geometry V3 custom library */
+.custom-library-tools{padding:8px 12px;border-bottom:1px solid #40545a;display:grid;gap:6px;font-size:12px;flex-shrink:0}
+.custom-library-tools>div,.custom-dialog-actions{display:flex;gap:6px;flex-wrap:wrap}
+.custom-library-tools button,.custom-dialog-actions button{flex:1;padding:7px;border:1px solid #526b49;border-radius:5px;color:#d7efbb;background:#263b43}
+.custom-library-tools small{color:var(--muted);overflow-wrap:anywhere}
+.custom-dialog{width:min(420px,92vw);background:#17282f;color:#e2ede8;border:1px solid #52676b;border-radius:12px;padding:20px}
+.custom-dialog::backdrop{background:#0009}
+.custom-dialog header{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}
+.custom-dialog header h2{font-size:17px}
+.custom-dialog label{display:block;font-size:12px;margin:10px 0 5px}
+.custom-dialog input,.custom-dialog textarea{width:100%;padding:9px;border:1px solid #42575b;border-radius:6px;background:#14242b;color:inherit}
+.custom-dialog .custom-note,#customMessage{font-size:12px;line-height:1.5;margin:9px 0;color:#a6bdba;overflow-wrap:anywhere}
+#customSave{background:#c5ed88;color:#192a21;font-weight:600}
+#customDelete{color:#ffaaa0;border-color:#985454}
+.custom-dialog button[hidden]{display:none!important}
