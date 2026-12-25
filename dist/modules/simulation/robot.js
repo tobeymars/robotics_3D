@@ -42,3 +42,11 @@ export function forwardClearance(p,f,max=20){
  }
  return max;
 }
+
+// Watch actual motion rather than sonar readings; intentional stops reset the timer.
+export function stuckTime(previous,dt,l,r,before,after,track){
+ if(Math.max(Math.abs(l),Math.abs(r))<.1)return 0;
+ const expected=(Math.abs((l+r)/2)+Math.abs((l-r)/track)*track/2)*dt;
+ const actual=Math.hypot(after.x-before.x,after.z-before.z)+Math.abs(after.angle-before.angle)*track/2;
+ return expected>0&&actual<expected*.1?previous+dt:0;
+}
