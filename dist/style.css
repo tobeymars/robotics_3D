@@ -118,3 +118,14 @@
 #selection .input-wrap input::-webkit-inner-spin-button,#selection .input-wrap input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 #selection .assembly-actions button:first-child:not(:disabled){background:#c5ed88;color:#192a21;font-weight:600}
 #selection .assembly-actions button:hover:not(:disabled){filter:brightness(1.08)}
+
+/* Geometry V1 */
+.geometry-properties{display:grid;gap:9px;padding-bottom:12px}
+.geometry-properties h3{font-size:13px;color:#d7efbb}
+.geometry-properties p{font-size:11px;line-height:1.4;color:var(--muted)}
+.geometry-dimensions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.geometry-dimensions label{display:grid;gap:4px;min-width:0;font-size:11px;color:var(--muted)}
+.geometry-dimensions input{width:100%;min-width:0;padding:7px 4px;border:1px solid #42575b;border-radius:5px;background:#14242b;color:inherit}
+.geometry-apply,.geometry-reset{padding:9px 5px;border:1px solid #526b49;border-radius:6px;white-space:normal;font-size:12px}
+.geometry-apply{background:#c5ed88;color:#192a21;font-weight:600}
+.geometry-reset{background:#263b43;color:#d7efbb}
