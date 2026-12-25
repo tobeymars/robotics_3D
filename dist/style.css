@@ -182,3 +182,11 @@
 .sim-pin-details .sim-pins{grid-template-columns:repeat(auto-fit,minmax(112px,1fr));max-height:110px;overflow:auto}
 .sim-pin-row{white-space:nowrap}
 .sim-pin-value{font-variant-numeric:tabular-nums}
+
+/* Programming V3 device monitor */
+.sim-device-details summary{padding:4px 0}
+#simDevices{display:grid;gap:4px;max-height:150px;overflow:auto}
+.sim-device-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px;background:#20343b;border-radius:4px}
+.sim-device-status{color:#c5ed88;margin-left:auto;font-variant-numeric:tabular-nums}
+.sim-device-row label{display:flex;align-items:center;gap:4px}
+.sim-device-row input{width:70px;color:inherit;background:#14242b;border:1px solid #42575b;border-radius:4px;padding:4px}
