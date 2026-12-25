@@ -129,3 +129,10 @@
 .geometry-apply,.geometry-reset{padding:9px 5px;border:1px solid #526b49;border-radius:6px;white-space:normal;font-size:12px}
 .geometry-apply{background:#c5ed88;color:#192a21;font-weight:600}
 .geometry-reset{background:#263b43;color:#d7efbb}
+
+/* Geometry V2 */
+.machining-properties{display:grid;gap:9px}
+.machining-properties .machining-status{overflow-wrap:anywhere;color:#d7efbb;min-height:1em}
+.machining-properties label{display:grid;gap:5px;font-size:12px}
+.machining-properties .anchor-properties{padding-top:12px!important;border-top:1px solid #40545a!important;margin-top:8px!important}
+.machining-properties .assembly-actions button:nth-child(2){background:#c5ed88;color:#192a21;font-weight:600}
