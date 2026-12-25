@@ -38,7 +38,7 @@ export function createRuntime(program,io){
  if(n==='Serial.begin'){arity(1);return 0;}
  if(n==='Serial.print'||n==='Serial.println'){if(a.length>1)throw Error('Serial chỉ hỗ trợ một đối số.');serial=(serial+String(a[0]??'')).slice(0,4096);if(n.endsWith('println')){io.print(serial);serial='';}return 0;}
  if(n==='pinMode'){arity(2);const p=pin();if(![0,1,2].includes(a[1]))throw Error('pinMode không hợp lệ.');io.mode(p,a[1]);return 0;}
- if(n==='digitalWrite'||n==='analogWrite'){arity(2);const p=pin(),v=Number(a[1]);if(!Number.isFinite(v))throw Error('Tín hiệu không hợp lệ.');io.write(p,n==='digitalWrite'?(v?255:0):Math.max(0,Math.min(255,Math.trunc(v))));return 0;}
+ if(n==='digitalWrite'||n==='analogWrite'){arity(2);const p=pin(),v=Number(a[1]);if(!Number.isFinite(v))throw Error('Tín hiệu không hợp lệ.');io.write(p,n==='digitalWrite'?(v?255:0):Math.max(0,Math.min(255,Math.trunc(v))),n);return 0;}
  if(n==='digitalRead'||n==='analogRead'){arity(1);return io.read(pin(),n==='analogRead');}throw Error('Hàm không hỗ trợ: '+n);
  }
  function* run(s){tick();try{switch(s.k){case 'block':scopes.push(new Map());try{for(const q of s.body)yield* run(q);}finally{scopes.pop()}break;
