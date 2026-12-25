@@ -25,13 +25,20 @@ export function rayDistance(x,z,dx,dz,obstacles=OBSTACLES){
  return best<=400?Math.max(2,best):null;
 }
 
-// Conservative swept footprint clearance along the vehicle's forward direction.
-// Separate from the physical sonar: distance from the current body to first blocked pose.
-export function forwardClearance(p,radius,max=20){
- const step=.2;
- for(let d=0;d<=max;d+=step){
-  const q={x:p.x+Math.sin(p.angle)*d,z:p.z+Math.cos(p.angle)*d};
-  if(blocked(q,radius))return d;
+// Oriented rectangular footprint in chassis coordinates; SAT against arena boxes.
+export function footprintBlocked(p,f,obstacles=OBSTACLES){
+ const a=p.angle||0,cs=Math.cos(a),sn=Math.sin(a),x=p.x+cs*f.cx+sn*f.cz,z=p.z-sn*f.cx+cs*f.cz;
+ const hx=f.hx,hz=f.hz,ex=Math.abs(cs)*hx+Math.abs(sn)*hz,ez=Math.abs(sn)*hx+Math.abs(cs)*hz;
+ if(Math.abs(x)+ex>=ARENA.x||Math.abs(z)+ez>=ARENA.z)return true;
+ return obstacles.some(o=>{
+  const dx=o.x-x,dz=o.z-z;
+  return Math.abs(dx)<ex+o.hx&&Math.abs(dz)<ez+o.hz&&Math.abs(dx*cs-dz*sn)<hx+o.hx*Math.abs(cs)+o.hz*Math.abs(sn)&&Math.abs(dx*sn+dz*cs)<hz+o.hx*Math.abs(sn)+o.hz*Math.abs(cs);
+ });
+}
+export function forwardClearance(p,f,max=20){
+ for(let i=0;i<=Math.floor(max/.2);i++){
+  const d=i*.2,q={...p,x:p.x+Math.sin(p.angle)*d,z:p.z+Math.cos(p.angle)*d};
+  if(footprintBlocked(q,f))return d;
  }
  return max;
 }
