@@ -9,9 +9,12 @@ export const LESSONS=Object.freeze([
 ]);
 export const LEVELS={basic:'Cơ bản',intermediate:'Trung bình',advanced:'Nâng cao'};
 export const EMPTY_SKETCH='void setup() {\n  // Viết cấu hình tại đây\n}\n\nvoid loop() {\n  // Viết chương trình tại đây\n}\n';
-export function getLesson(id){return LESSONS.find(l=>l.id===id)||null;}
-export function validateLesson(raw){if(raw==null)return null;if(typeof raw!=='object'||!getLesson(raw.id))return null;const n=getLesson(raw.id).steps.length;return {id:raw.id,step:Number.isInteger(raw.step)?Math.max(0,Math.min(n-1,raw.step)):0,done:Array.isArray(raw.done)?[...new Set(raw.done.filter(i=>Number.isInteger(i)&&i>=0&&i<n))].sort((a,b)=>a-b):[],collapsed:raw.collapsed===true};}
-export function filterLessons(query='',level='all'){const fold=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').toLowerCase();const q=fold(query.trim());return LESSONS.filter(l=>(level==='all'||l.level===level)&&fold(l.id+' '+l.title+' '+l.goal).includes(q));}
+export const CUSTOM_TYPES=Object.freeze(['uno','bread','led','resistor','battery','button','sensor','ir','servo','motor','driver','wheel','chassis','box','cylinder','sphere','cone']);
+let customLessons=[];
+export function allLessons(){return [...LESSONS,...customLessons];}
+export function getLesson(id){return allLessons().find(l=>l.id===id)||null;}
+export function validateLesson(raw){if(raw==null)return null;if(typeof raw!=='object')return null;let l=getLesson(raw.id);if(raw.definition&&typeof raw.id==='string'&&raw.id.startsWith('C-')){try{const d=validateCustom(raw.definition);if(d.id===raw.id)l=d;}catch{}}if(!l)return null;const n=l.steps.length;return {id:raw.id,...(l.custom?{definition:l}:{}),step:Number.isInteger(raw.step)?Math.max(0,Math.min(n-1,raw.step)):0,done:Array.isArray(raw.done)?[...new Set(raw.done.filter(i=>Number.isInteger(i)&&i>=0&&i<n))].sort((a,b)=>a-b):[],collapsed:raw.collapsed===true};}
+export function filterLessons(query='',level='all',source='all'){const fold=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').toLowerCase();const q=fold(query.trim());return allLessons().filter(l=>(source==='all'||(source==='custom')===!!l.custom)&&(level==='all'||l.level===level)&&fold(l.id+' '+l.title+' '+l.goal).includes(q));}
 export function inventory(lesson,parts=[]){return Object.entries(lesson.parts).map(([type,required])=>{const actual=parts.filter(p=>p.type===type).length;return {type,required,actual,ready:actual>=required};});}
 
 const HINTS={
@@ -22,8 +25,8 @@ const HINTS={
  L05:['Gắn cảm biến hướng về phía trước.','Hai bánh cần khớp quay và truyền động tương ứng.','TRIG phát xung, ECHO trả thời gian; nhớ GND chung.','Dùng khoảng cách để quyết định tiến, lùi và xoay.','Quan sát phản ứng với vật cản, không dùng A*.'],
  L06:['Mắt IR hướng xuống mặt sân và đặt phía trước trục bánh.','Kiểm tra cả hai bánh quay được.','S1 bên trái tới S5 bên phải; HIGH là vạch đen trong mô phỏng.','So sánh tín hiệu trái/phải để điều chỉnh PWM.','Quan sát robot qua góc cua và hết một vòng.']
 };
-export function lessonHint(id,step){return HINTS[id]?.[step]||'';}
-export function guideChange(raw,action){const s=validateLesson(raw);if(!s)return null;const n=getLesson(s.id).steps.length;
+export function lessonHint(id,step){return getLesson(id)?.hints?.[step]||HINTS[id]?.[step]||'';}
+export function guideChange(raw,action){const s=validateLesson(raw);if(!s)return null;const n=(s.definition||getLesson(s.id)).steps.length;
  if(action==='next')s.step=Math.min(n-1,s.step+1);
  if(action==='prev')s.step=Math.max(0,s.step-1);
  if(action==='toggle')s.done=s.done.includes(s.step)?s.done.filter(i=>i!==s.step):[...s.done,s.step].sort((a,b)=>a-b);
@@ -32,3 +35,21 @@ export function guideChange(raw,action){const s=validateLesson(raw);if(!s)return
  if(Number.isInteger(action)&&action>=0&&action<n)s.step=action;
  return s;
 }
+
+export function activeLesson(raw){const s=validateLesson(raw);return s?(s.definition||getLesson(s.id)):null;}
+export function validateCustom(raw){
+ if(!raw||typeof raw!=='object'||Array.isArray(raw)||typeof raw.id!=='string'||!/^C-[a-f0-9]{16,32}$/.test(raw.id))throw Error('Mã bài giảng không hợp lệ.');
+ const str=(v,max,required=true)=>{if(typeof v!=='string'||v.length>max||(required&&!v.trim()))throw Error('Nội dung bài giảng thiếu hoặc vượt giới hạn.');return v.trim();};
+ if(!Object.hasOwn(LEVELS,raw.level)||!Number.isInteger(raw.minutes)||raw.minutes<1||raw.minutes>480)throw Error('Mức độ hoặc thời lượng không hợp lệ.');
+ if(!raw.parts||typeof raw.parts!=='object'||Array.isArray(raw.parts))throw Error('Danh sách linh kiện không hợp lệ.');
+ const parts={};for(const [k,v] of Object.entries(raw.parts)){if(!CUSTOM_TYPES.includes(k)||!Number.isInteger(v)||v<1||v>100)throw Error('Loại hoặc số lượng linh kiện không hợp lệ.');parts[k]=v;}
+ if(!Array.isArray(raw.steps)||raw.steps.length<1||raw.steps.length>30)throw Error('Cần từ 1 đến 30 bước thực hành.');
+ const steps=raw.steps.map(v=>str(v,2000));const hints=raw.hints===undefined?steps.map(()=> ''):raw.hints;
+ if(!Array.isArray(hints)||hints.length!==steps.length)throw Error('Gợi ý phải tương ứng với từng bước.');
+ if(!Array.isArray(raw.concepts)||raw.concepts.length>20)throw Error('Danh sách kiến thức không hợp lệ.');
+ if(!['empty','obstacle','line'].includes(raw.arena))throw Error('Mẫu sân không hợp lệ.');
+ return {id:raw.id,custom:true,title:str(raw.title,120),goal:str(raw.goal,3000),level:raw.level,minutes:raw.minutes,parts,concepts:raw.concepts.map(v=>str(v,200)),steps,hints:hints.map(v=>str(v,2000,false)),outcome:str(raw.outcome,3000),arena:raw.arena};
+}
+export function setCustomLessons(items){if(!Array.isArray(items)||items.length>100)throw Error('Tối đa 100 bài giảng tự tạo.');const next=items.map(validateCustom);if(new Set(next.map(l=>l.id)).size!==next.length)throw Error('Trùng mã bài giảng.');customLessons=next;return next;}
+export function getCustomLessons(){return customLessons.slice();}
+export function parseLessonPack(raw){if(raw?.format!=='robolab-lessons-v1'||!Array.isArray(raw.lessons)||raw.lessons.length<1||raw.lessons.length>100)throw Error('File bài giảng không hợp lệ.');return raw.lessons.map(validateCustom);}
