@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {defaultArena,validateArena,lineArena,trackPoints,irSurface,mazePlan,mazeCommand,validateRobot,integrateRobot,footprintBlocked,forwardClearance,stuckTime} from './modules/simulation/robot.js';
+import {defaultArena,validateArena,lineArena,trackPoints,irSurface,mazePlan,mazeCommand,validateRobot,integrateRobot,sweepRobot,footprintBlocked,forwardClearance,stuckTime} from './modules/simulation/robot.js';
 import {validateDrives,driveTarget,jointCommand} from './modules/simulation/drives.js';
 import {powered,motorChannels,motorState,servoState,echoDuration} from './modules/simulation/devices.js';
 import {PWM_PINS,outputValue,resolveNets,readNet,ledDuty} from './modules/simulation/signals.js';
@@ -442,7 +442,6 @@ function syncMechanicalModels(){
 }
 function redrawMechanicalWires(){
  // Wire geometries are rebuilt during motion; release old GPU buffers.
- for(const w of wiresRoot.children){w.geometry?.dispose();}
  drawWires();
 }
 function endMechanics(){
@@ -602,9 +601,13 @@ function restore(s){if(mode==='test')setMode('build');stop(false);state=JSON.par
 function undo(){if(!history.length)return notify('Không có thao tác để hoàn tác.');future.push(snapshot());restore(history.pop())}
 function redo(){if(!future.length)return notify('Không có thao tác để làm lại.');history.push(snapshot());restore(future.pop())}
 function autoSave(){try{localStorage.setItem('robolab-project-v1',snapshot());$('saveState').textContent='Đã lưu trên thiết bị'}catch{$('saveState').textContent='Không thể lưu cục bộ'}}
-function addPart(type,x,z){const sample=customLibrary.get(type);if(sample)type=sample.type;if(!Object.hasOwn(defs,type))return;stop(false);checkpoint();if(!Number.isFinite(x)){x=(state.parts.length%4)*2.2-3;z=state.parts.length%2?3.7:-3.7}const p=part(type,Math.round(x*10)/10,Math.round(z*10)/10);if(sample){p.geometry={...sample.geometry};if(sample.booleanMesh)p.booleanMesh=sample.booleanMesh.slice();p.customName=sample.name;p.customDescription=sample.description;}state.parts.push(p);selected=p.id;rebuild();updateUI();autoSave();notify('Đã thêm '+customName(p))}
-function removeSelected(){if(!selected)return notify('Chọn linh kiện cần xóa.');stop(false);checkpoint();state.joints=joints().filter(j=>j.a!==selected&&j.b!==selected);state.motionJoints=motionJoints().filter(j=>j.a!==selected&&j.b!==selected);state.anchors=anchors().filter(a=>a.partId!==selected);state.parts=state.parts.filter(p=>p.id!==selected);pruneDrives();state.wires=state.wires.filter(w=>!w.a.startsWith(selected+':')&&!w.b.startsWith(selected+':'));selected=null;pendingPin=null;rebuild();updateUI();autoSave()}
-function clearGroup(g){for(const child of [...g.children]){if(stepAssets.has(child.userData.stepType)||child.userData.geometryType)child.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose()}});g.remove(child)}}
+function addPart(type,x,z){if(mode==='test')setMode('build');const sample=customLibrary.get(type);if(sample)type=sample.type;if(!Object.hasOwn(defs,type))return;stop(false);checkpoint();if(!Number.isFinite(x)){x=(state.parts.length%4)*2.2-3;z=state.parts.length%2?3.7:-3.7}const p=part(type,Math.round(x*10)/10,Math.round(z*10)/10);if(sample){p.geometry={...sample.geometry};if(sample.booleanMesh)p.booleanMesh=sample.booleanMesh.slice();p.customName=sample.name;p.customDescription=sample.description;}state.parts.push(p);selected=p.id;rebuild();updateUI();autoSave();notify('Đã thêm '+customName(p))}
+function removeSelected(){if(mode==='test')setMode('build');if(!selected)return notify('Chọn linh kiện cần xóa.');stop(false);checkpoint();state.joints=joints().filter(j=>j.a!==selected&&j.b!==selected);state.motionJoints=motionJoints().filter(j=>j.a!==selected&&j.b!==selected);state.anchors=anchors().filter(a=>a.partId!==selected);state.parts=state.parts.filter(p=>p.id!==selected);pruneDrives();state.wires=state.wires.filter(w=>!w.a.startsWith(selected+':')&&!w.b.startsWith(selected+':'));selected=null;pendingPin=null;rebuild();updateUI();autoSave()}
+function clearGroup(g){
+ const geometries=new Set(),materials=new Set(),textures=new Set(),shared=new Set(Object.values(M));
+ for(const child of [...g.children]){child.traverse(o=>{if(!o.isMesh)return;if(o.geometry&&o.geometry!==unitBox)geometries.add(o.geometry);for(const m of [].concat(o.material||[]))if(!shared.has(m)){materials.add(m);if(m.map)textures.add(m.map);}});g.remove(child);}
+ for(const x of geometries)x.dispose();for(const x of materials)x.dispose();for(const x of textures)x.dispose();
+}
 function rebuild(){clearMachiningPreview();clearCollisionHelpers();clearAnchorMarkers();clearGroup(partsRoot);clearGroup(wiresRoot);modelMap.clear();pinMap.clear();for(const p of state.parts){const {g,extras}=makeModel(p.type,p);g.position.set(p.x,p.y,p.z);g.rotation.set((p.rx||0)*Math.PI/180,p.r*Math.PI/180,(p.rz||0)*Math.PI/180);g.userData.partId=p.id;if(stepAssets.has(p.type))g.userData.stepType=p.type;if(isGeometry(p.type))g.userData.geometryType=p.type;modelMap.set(p.id,{g,extras,p});g.traverse(o=>{if(o.userData.pinName){o.userData.partId=p.id;const key=p.id+':'+o.userData.pinName;pinMap.set(key,o)}});partsRoot.add(g)}assembly.updateMatrixWorld(true);drawWires();highlightSelection();refreshCollisions();if(running)applySignals()}
 function pinWorld(key){const o=pinMap.get(key);return o?o.getWorldPosition(new T.Vector3()):null}
 function wireLocalPoint(p){return assembly.worldToLocal(p.clone())}
@@ -919,7 +922,7 @@ function readEcho(n,level,timeout){
 function refreshDevicePanel(){
  const panel=$('simDevices');if(!panel)return;
  const rows=state.parts.filter(p=>['motor','servo','sensor','driver','ir'].includes(p.type));
- const key=mode+'|'+rows.map(p=>p.id+':'+p.type).join('|');
+ const key=mode+'|'+Boolean(activeRobot)+'|'+rows.map(p=>p.id+':'+p.type).join('|');
  if(panel.dataset.key!==key){
   panel.dataset.key=key;panel.replaceChildren();
   for(const p of rows){const row=document.createElement('div');row.className='sim-device-row';row.dataset.device=p.id;const name=document.createElement('b');name.textContent=defs[p.type].name+' · '+p.id.toUpperCase();const status=document.createElement('span');status.className='sim-device-status';row.append(name,status);
@@ -1007,7 +1010,7 @@ function configureRobot(){
  const left=motors.slice().sort((a,b)=>a.x-b.x)[0],right=motors.find(p=>p!==left);
  try{const cfg=validateRobot({chassis:chassis[0].id,left:left.id,right:right.id,leftSign:1,rightSign:1,track:Math.max(2,Math.abs(left.x-right.x)+4.48),speed:6},state.parts,joints(),motionJoints(),drives());stop(false);checkpoint();state.robot=cfg;autoSave();updateUI();notify('Đã cấu hình xe hai bánh theo vị trí X trái/phải.');}catch(e){notify(e.message);}
 }
-function resetRobotPose(){clearMazeRoute();const s=mode==='test'?arenaLayout().spawn:{x:0,z:0,angle:0};robotPosition.set(s.x,0,s.z);robotAngle=s.angle*Math.PI/180;robotSpeed=0;robotHit=false;robotStall=0;robotDistance=0;if(assembly){assembly.position.copy(robotPosition);assembly.rotation.y=robotAngle;assembly.updateMatrixWorld(true);}if(robotBeam)robotBeam.visible=false;}
+function resetRobotPose(){clearMazeRoute();const s=mode==='test'?arenaLayout().spawn:{x:0,z:0,angle:0};robotPosition.set(s.x,0,s.z);robotAngle=s.angle*Math.PI/180;robotSpeed=0;robotHit=false;robotStall=0;robotDistance=0;robotMonitorAt=0;if(assembly){assembly.position.copy(robotPosition);assembly.rotation.y=robotAngle;assembly.updateMatrixWorld(true);}if(robotBeam)robotBeam.visible=false;}
 function robotSensorDistance(p){
  if(mode!=='test'||!activeRobot)return sensorDistances.get(p.id)??50;
  const g=modelMap.get(p.id)?.g;if(!g)return null;
@@ -1033,13 +1036,14 @@ function advanceRobot(dt){
  if(!activeRobot)return;
  if(mazeRoute){advanceMaze(dt);return;}
  const cfg=activeRobot,l=(deviceStates.get(cfg.left)?.speed||0)*cfg.leftSign*cfg.speed,r=(deviceStates.get(cfg.right)?.speed||0)*cfg.rightSign*cfg.speed;
- const p={x:robotPosition.x,z:robotPosition.z,angle:robotAngle},next=integrateRobot(p,l,r,cfg.track,dt);
- const hit=footprintBlocked(next,robotFootprint,arenaLayout().obstacles,arenaLimits());
+ const p={x:robotPosition.x,z:robotPosition.z,angle:robotAngle},motion=sweepRobot(p,l,r,cfg.track,dt,robotFootprint,arenaLayout().obstacles,arenaLimits()),next=motion.pose;
+ const hit=motion.hit;
  if(hit){if(!robotHit)log('Sân thử: va chạm, chặn di chuyển.','err');robotHit=true;}
- else{robotHit=false;robotDistance+=Math.hypot(next.x-p.x,next.z-p.z);robotPosition.set(next.x,0,next.z);robotAngle=next.angle;}
+ else robotHit=false;
+ robotDistance+=Math.hypot(next.x-p.x,next.z-p.z);robotPosition.set(next.x,0,next.z);robotAngle=next.angle;
  const oldStall=robotStall;robotStall=stuckTime(robotStall,dt,l,r,p,{x:robotPosition.x,z:robotPosition.z,angle:robotAngle},cfg.track);if(oldStall<1.5&&robotStall>=1.5)log('Robot bị kẹt trên 1.5 giây.','err');
  assembly.position.copy(robotPosition);assembly.rotation.y=robotAngle;assembly.updateMatrixWorld(true);
- if(performance.now()-robotMonitorAt>150){robotMonitorAt=performance.now();refreshRobotMonitor();const s=state.parts.find(p=>p.type==='sensor');if(s)robotSensorDistance(s);}
+ if(performance.now()-robotMonitorAt>150){robotMonitorAt=performance.now();refreshRobotMonitor();const s=state.parts.find(p=>p.type==='sensor');if(!s||!powered(circuit(),electrical(circuit()),s)){if(robotBeam)robotBeam.visible=false;}}
 }
 
 
@@ -1057,7 +1061,7 @@ function startMaze(){
  if(!activeRobot)return notify('Cần cấu hình robot hai bánh.');
  if(!arenaLayout().goal)return notify('Hãy đặt điểm đích trong Thiết kế sân.');
  try{endMechanics();resetRobotPose();planMaze();beginMechanics();}catch(e){clearMazeRoute();return notify(e.message);}
- running=true;paused=false;runtime=null;mazeMotor(0,0);mazeStatus='Maze Solver đang chạy';$('run').classList.add('running');$('run').innerHTML='■ &nbsp; Dừng mô phỏng';$('testPrompt').hidden=true;
+ running=true;paused=false;runtime=null;simElapsed=0;mazeMotor(0,0);mazeStatus='Maze Solver đang chạy';$('run').classList.add('running');$('run').innerHTML='■ &nbsp; Dừng mô phỏng';$('testPrompt').hidden=true;
  log('Maze Solver: '+mazeRoute.length+' bước, điều khiển theo tọa độ.','ok');showTab('serial');refreshSimulationPanel();
 }
 function mazeMotor(l,r){
@@ -1072,8 +1076,8 @@ function advanceMaze(dt){
  while(mazeIndex<mazeRoute.length){
   const target=mazeRoute[mazeIndex],m=mazeCommand(p,target,cfg.track,cfg.speed,dt);
   if(m.done){mazeIndex++;continue;}
-  const next=integrateRobot(p,m.left,m.right,cfg.track,dt);
-  if(footprintBlocked(next,robotFootprint,arenaLayout().obstacles,arenaLimits())){
+  const motion=sweepRobot(p,m.left,m.right,cfg.track,dt,robotFootprint,arenaLayout().obstacles,arenaLimits()),next=motion.pose;
+  if(motion.hit){
    mazeMotor(0,0);if(++mazeRetries>3){finishMaze(false,'Maze Solver: đường bị chắn.');return;}
    try{planMaze();log('Maze Solver: tính lại đường.');}catch(e){finishMaze(false,e.message);}return;
   }
@@ -1100,7 +1104,7 @@ function renderArenaEditor(){
  $('arenaD').disabled=o?.kind==='cylinder';$('arenaDelete').disabled=!o;drawArenaPreview();
 }
 function drawArenaPreview(){
- const a=arenaDraft,cv=$('arenaPreview'),ctx=cv.getContext('2d');const scale=Math.min((cv.width-30)/a.width,(cv.height-30)/a.length);if(!Number.isFinite(scale)||scale<=0)return;
+ let a;try{a=validateArena(arenaDraft);}catch{return;}const cv=$('arenaPreview'),ctx=cv.getContext('2d');const scale=Math.min((cv.width-30)/a.width,(cv.height-30)/a.length);if(!Number.isFinite(scale)||scale<=0)return;
  ctx.clearRect(0,0,cv.width,cv.height);ctx.save();ctx.translate(cv.width/2,cv.height/2);ctx.scale(scale,scale);
  ctx.fillStyle='#405d59';ctx.fillRect(-a.width/2,-a.length/2,a.width,a.length);ctx.strokeStyle='#c1a564';ctx.lineWidth=2/scale;ctx.strokeRect(-a.width/2,-a.length/2,a.width,a.length);
  if(a.track){const points=trackPoints(a);ctx.strokeStyle='#151b1c';ctx.lineWidth=a.track.width;ctx.lineJoin='round';ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.z):ctx.moveTo(p.x,p.z));ctx.closePath();ctx.stroke();}
@@ -1162,7 +1166,7 @@ function enterTest(){
  $('testPromptText').textContent=activeRobot?'Xe V5: bấm Chạy mô phỏng để chạy bằng Arduino.':'Chưa cấu hình xe. Mở mẫu Robot 2 bánh V5 hoặc cấu hình trong Lắp ráp.';
  grid.visible=false;resetCam('top');controls.target.set(0,0,0);controls.update();showTab('serial');refreshRobotMonitor();log('Sân thử V5: chuyển động theo PWM, cảm biến tia 3D theo hướng mắt.');
 }
-function exitTest(){if(mazeGoalMesh){scene.remove(mazeGoalMesh);mazeGoalMesh.geometry.dispose();mazeGoalMesh.material.dispose();mazeGoalMesh=null;}for(const o of trackObjects){scene.remove(o);o.geometry.dispose();o.material.dispose();}trackObjects=[];if(robotBeam){scene.remove(robotBeam);robotBeam.geometry.dispose();robotBeam.material.dispose();robotBeam=null;}activeRobot=null;resetRobotPose();for(const o of testObjects){scene.remove(o);if(o.geometry!==unitBox)o.geometry.dispose();}testObjects=[];robotPosition.set(0,0,0);robotAngle=0;assembly.position.set(0,0,0);assembly.rotation.set(0,0,0);grid.visible=true;$('testPrompt').hidden=true;pressed.clear();resetCam('iso')}
+function exitTest(){if(mazeGoalMesh){scene.remove(mazeGoalMesh);mazeGoalMesh.geometry.dispose();mazeGoalMesh.material.dispose();mazeGoalMesh=null;}for(const o of trackObjects){scene.remove(o);o.geometry.dispose();o.material.dispose();}trackObjects=[];if(robotBeam){scene.remove(robotBeam);robotBeam.geometry.dispose();robotBeam.material.dispose();robotBeam=null;}activeRobot=null;resetRobotPose();const materials=new Set();for(const o of testObjects){scene.remove(o);if(o.geometry!==unitBox)o.geometry.dispose();materials.add(o.material);}for(const m of materials)m.dispose();testObjects=[];robotPosition.set(0,0,0);robotAngle=0;assembly.position.set(0,0,0);assembly.rotation.set(0,0,0);grid.visible=true;$('testPrompt').hidden=true;pressed.clear();resetCam('iso')}
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.05);if(running&&!paused){try{advanceMechanics(dt);}catch(e){log(e.message,'err');stop(false);notify(e.message);}}if(running&&!paused)for(const [id,d] of deviceStates){const rotor=modelMap.get(id)?.extras.rotor;if(rotor&&d.speed)rotor.rotation.x=(rotor.rotation.x+d.speed*dt*15)%(Math.PI*2);}if(mode==='test'&&running&&!paused&&activeRobot){try{advanceRobot(dt);}catch(e){log(e.message,'err');stop(false);notify(e.message);}}
  controls.update();selectionBox?.update();if(!renderer.isSoftware||performance.now()-renderer.lastRender>45){renderer.lastRender=performance.now();renderer.render(scene,camera)}}
 function projectFilename(name){
