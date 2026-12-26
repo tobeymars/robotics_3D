@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {defaultArena,validateArena,lineArena,trackPoints,mazePlan,mazeCommand,validateRobot,integrateRobot,footprintBlocked,forwardClearance,stuckTime} from './modules/simulation/robot.js';
+import {defaultArena,validateArena,lineArena,trackPoints,irSurface,mazePlan,mazeCommand,validateRobot,integrateRobot,footprintBlocked,forwardClearance,stuckTime} from './modules/simulation/robot.js';
 import {validateDrives,driveTarget,jointCommand} from './modules/simulation/drives.js';
 import {powered,motorChannels,motorState,servoState,echoDuration} from './modules/simulation/devices.js';
 import {PWM_PINS,outputValue,resolveNets,readNet,ledDuty} from './modules/simulation/signals.js';
@@ -90,6 +90,7 @@ const CATALOG=[
 {id:'resistor',name:'Điện trở',short:'220 Ω',cat:'Mạch điện',desc:'Điện trở 220 Ω hạn dòng cho LED.',pins:['1','2']},
 {id:'battery',name:'Hộp pin',short:'Nguồn 6 V',cat:'Mạch điện',desc:'Nguồn DC minh họa 6 V. Không nối trực tiếp vào chân 5 V của Arduino.',pins:['+','-']},
 {id:'button',name:'Nút nhấn',short:'Momentary',cat:'Mạch điện',desc:'Công tắc nhấn, hai chân nối khi được bật trong bảng chi tiết.',pins:['1','2']},
+{id:'ir',name:'IR dò đường 5 kênh',short:'Phản xạ · 5V',cat:'Cảm biến',desc:'Cảm biến phản xạ lý tưởng hướng xuống mặt sân, HIGH khi gặp vạch đen. VCC, GND và 5 ngõ ra số S1–S5.',pins:['VCC','GND','S1','S2','S3','S4','S5']},
 {id:'sensor',name:'HC-SR04',short:'Siêu âm · 5V',cat:'Cảm biến',desc:'Cảm biến khoảng cách siêu âm. Hình học và chân được minh họa; chưa mô phỏng echo.',pins:['VCC','TRIG','ECHO','GND']},
 {id:'servo',name:'Servo SG90',short:'180°',cat:'Động cơ',desc:'Servo 3 chân tín hiệu, nguồn và GND. Hành vi PWM chưa được hỗ trợ đầy đủ.',pins:['SIG','VCC','GND']},
 {id:'motor',name:'Motor DC TT',short:'Motor giảm tốc',cat:'Động cơ',desc:'Motor DC 2 chân. Sử dụng driver thích hợp, không cấp trực tiếp từ GPIO.',pins:['+','-']},
@@ -135,6 +136,9 @@ function makeModel(type,partData){if(isGeometry(type))return partData?.booleanMe
   pin(g,'+',1.95,.5,-.55,'#ef7c64');pin(g,'-',1.95,.5,.55,'#8ba0ac');
  }else if(type==='button'){
   meshBox(g,1,.3,1,0,.16,0,M.silver);meshBox(g,.78,.22,.78,0,.4,0,M.black);extras.buttonCap=cyl(g,.24,.24,.28,0,partData?.closed ? .55 : .65,0,M.dark);for(const [n,x] of [['1',-.65],['2',.65]]){meshBox(g,.4,.055,.12,x,.08,0,M.silver);pin(g,n,x,.1,0)}
+ }else if(type==='ir'){
+ meshBox(g,6.7,.16,1.15,0,.1,0,M.green);for(let i=0;i<5;i++){const x=(i-2)*1.5;meshBox(g,.45,.18,.45,x,-.08,0,M.black);cyl(g,.12,.12,.12,x-.12,-.22,0,M.silver);cyl(g,.12,.12,.12,x+.12,-.22,0,M.dark);}
+ ['VCC','GND','S1','S2','S3','S4','S5'].forEach((n,i)=>pin(g,n,-1.5+i*.5,.32,.4));textLabel(g,'IR 5CH',0,.19,-.26,1.6,.25);
  }else if(type==='sensor'){
   meshBox(g,4.2,.17,2.0,0,.12,0,M.pcb);for(const x of [-1.12,1.12]){cyl(g,.83,.83,.63,x,.51,-.13,M.silver);cyl(g,.66,.66,.045,x,.85,-.13,M.dark);cyl(g,.52,.52,.047,x,.88,-.13,mat('#616e72'));for(let i=0;i<6;i++)meshBox(g,.055,.017,.8,x-.29+i*.115,.914,-.13,M.dark)}
   meshBox(g,1.7,.18,.22,0,.22,.81,M.black);['VCC','TRIG','ECHO','GND'].forEach((n,i)=>pin(g,n,-.6+i*.4,.39,.81));textLabel(g,'HC-SR04',0,.217,.62,1.65,.3)
@@ -172,7 +176,7 @@ function pid(){return 'p'+nextId++}
 function part(type,x,z,y=0,r=0){return{id:pid(),type,x,z,y,r,closed:false,...(isGeometry(type)?{geometry:geometryParams(type)}:{})}}
 function template(name){stop(false);sensorDistances.clear();history=[];future=[];nextId=1;state={title:'',template:name,parts:[],wires:[],code:DEFAULT_CODE};robotPosition.set(0,0,0);robotAngle=0;
  if(name==='blink'){state.title='Arduino · Đèn nhấp nháy';const u=part('uno',-4.6,.2),b=part('bread',3.45,.2),r=part('resistor',2.0,-.85,.39),led=part('led',4.25,-.8,.39);state.parts=[u,b,r,led];state.wires=[{id:'w1',a:u.id+':D13',b:r.id+':1',color:'#e75353'},{id:'w2',a:r.id+':2',b:led.id+':A',color:'#eab650'},{id:'w3',a:led.id+':K',b:u.id+':GND',color:'#30404c'}];selected=u.id}
- else if(name==='robot'){
+ else if(name==='robot'||name==='lineRobot'){
  state.title='Robot V5 · Xe tự tránh vật cản';
  const ch=part('chassis',0,0,.95),u=part('uno',-1,-.8,1.28),a=part('motor',-3.65,0,.8,180),b=part('motor',3.65,0,.8,0),w1=part('wheel',-5.89,0,0,0),w2=part('wheel',5.89,0,0,0),d=part('driver',1.8,-2.1,1.28),p=part('battery',0,2.25,1.28),s=part('sensor',0,4.1,2.15);s.rx=90;
  state.parts=[ch,u,a,b,w1,w2,d,p,s];state.joints=[u,a,b,d,p,s].map(q=>({a:q.id,b:ch.id}));state.anchors=[];state.motionJoints=[];state.drives=[];
@@ -240,6 +244,45 @@ void loop() {
   analogWrite(5, 160); analogWrite(9, 160); delay(150);
  }
 }`;selected=ch.id;
+ if(name==='lineRobot'){
+  state.title='Robot V5.3 · Xe dò đường IR';state.arena=lineArena();
+  state.parts=state.parts.filter(q=>q!==s);state.joints=state.joints.filter(j=>j.a!==s.id&&j.b!==s.id);state.wires=state.wires.filter(w=>!w.a.startsWith(s.id+':')&&!w.b.startsWith(s.id+':'));
+  const ir=part('ir',0,4,.8);state.parts.push(ir);state.joints.push({a:ir.id,b:ch.id});wire(u,'5V',ir,'VCC');wire(u,'GND',ir,'GND','#30404c');for(let i=0;i<5;i++)wire(u,'A'+i,ir,'S'+(i+1),'#559bd2');
+  state.code=`int last = 0;
+void setup() {
+ pinMode(5, OUTPUT); pinMode(6, OUTPUT); pinMode(7, OUTPUT);
+ pinMode(9, OUTPUT); pinMode(10, OUTPUT); pinMode(11, OUTPUT);
+ pinMode(A0, INPUT); pinMode(A1, INPUT); pinMode(A2, INPUT);
+ pinMode(A3, INPUT); pinMode(A4, INPUT);
+ Serial.begin(9600);
+}
+void loop() {
+ int s1 = digitalRead(A0);
+ int s2 = digitalRead(A1);
+ int s3 = digitalRead(A2);
+ int s4 = digitalRead(A3);
+ int s5 = digitalRead(A4);
+ int total = s1+s2+s3+s4+s5;
+ float error = last;
+ int left = 0;
+ int right = 0;
+ if (total > 0) {
+  error = (-2*s1-s2+s4+2*s5)*1.0/total;
+  last = error;
+  left = 95 + error*42;
+  right = 95 - error*42;
+ } else {
+  if (last >= 0) { left=100; right=-100; }
+  else { left=-100; right=100; }
+ }
+ if (left >= 0) { digitalWrite(6,HIGH); digitalWrite(7,LOW); }
+ else { digitalWrite(6,LOW); digitalWrite(7,HIGH); left=-left; }
+ if (right >= 0) { digitalWrite(10,HIGH); digitalWrite(11,LOW); }
+ else { digitalWrite(10,LOW); digitalWrite(11,HIGH); right=-right; }
+ analogWrite(5,left); analogWrite(9,right);
+ delay(50);
+}`;
+ }
  }
  else{state.title='Dự án chưa đặt tên';selected=null}
  $('code').value=state.code;pendingPin=null;setMode('build');rebuild();updateUI();autoSave();log('Đã mở '+state.title+'.','ok');resetCam('iso');
@@ -854,6 +897,7 @@ function updateDevices(c,e){
   if(p.type==='driver'){const a=channels.get(p.id+':A'),b=channels.get(p.id+':B');deviceStates.set(p.id,{label:'L298N',text:running&&a.powered?'A '+Math.round(a.speed*100)+'% · B '+Math.round(b.speed*100)+'%':'Không cấp nguồn / dừng'});}
   if(p.type==='motor'){const speed=running?motorState(c,channels,p):0;deviceStates.set(p.id,{label:'DC Motor',speed,text:speed?Math.round(Math.abs(speed)*100)+'% · '+(speed>0?'Thuận':'Nghịch'):'Dừng'});}
   if(p.type==='servo'){const angle=running?servoState(c,e,p,uno,servoCommands,pinName):null;const pivot=modelMap.get(p.id)?.extras.servoPivot;if(pivot)pivot.rotation.y=(angle??90)*Math.PI/180;deviceStates.set(p.id,{label:'SG90',angle,text:angle===null?'Chưa cấp nguồn / tín hiệu':angle+'°'});}
+  if(p.type==='ir'){const on=running&&powered(c,e,p);deviceStates.set(p.id,{label:'IR 5CH',text:on?(mode==='test'?irValues(p).map(v=>v===null?'–':v).join(' · '):'Đặt trên sân thử'):'Dừng / thiếu nguồn'});}
   if(p.type==='sensor'){const on=running&&powered(c,e,p);deviceStates.set(p.id,{label:'HC-SR04',text:(mode==='test'&&activeRobot?'Tự đo trên sân thử':(sensorDistances.get(p.id)??50)+' cm')+' · '+(on?'Có nguồn':'Dừng / thiếu nguồn')});}
  }
 }
@@ -874,7 +918,7 @@ function readEcho(n,level,timeout){
 }
 function refreshDevicePanel(){
  const panel=$('simDevices');if(!panel)return;
- const rows=state.parts.filter(p=>['motor','servo','sensor','driver'].includes(p.type));
+ const rows=state.parts.filter(p=>['motor','servo','sensor','driver','ir'].includes(p.type));
  const key=mode+'|'+rows.map(p=>p.id+':'+p.type).join('|');
  if(panel.dataset.key!==key){
   panel.dataset.key=key;panel.replaceChildren();
@@ -903,11 +947,13 @@ function refreshSimulationPanel(){refreshJointMonitor();refreshRobotMonitor();
  $('simPause').disabled=!running||(!runtime&&!mazeRoute);$('simPause').textContent=paused?'Tiếp tục':'Tạm dừng';
  const c=circuit(),e=electrical(c);updateDevices(c,e);refreshDevicePanel();$('simPower').textContent=running?(e.conflicts.size?'Xung đột tín hiệu':'Nguồn logic đang hoạt động'):'Nguồn mô phỏng tắt';for(const row of panel.children){const n=Number(row.dataset.pin),m=pinModes.get(n),v=signals[n];row.querySelector('.sim-pin-mode').textContent=m===1?(PWM_PINS.has(n)?'OUT/PWM':'OUT'):m===2?'PULLUP':'IN';row.querySelector('.sim-pin-value').textContent=m===1?(v===undefined?'0':String(v))+(PWM_PINS.has(n)?' · '+Math.round((v||0)/255*100)+'%':''):String(readSimPin(n,n>=14));} $('simInputState').textContent=virtualInputs.has(Number($('simInputPin').value))?'Đang ghi đè đầu vào':'Đọc từ mạch nối';
 }
+function irValues(p){const g=modelMap.get(p.id)?.g;if(!g||mode!=='test')return Array(5).fill(null);assembly.updateMatrixWorld(true);const dir=new T.Vector3(0,-1,0).transformDirection(g.matrixWorld);return Array.from({length:5},(_,i)=>irSurface(arenaLayout(),g.localToWorld(new T.Vector3((i-2)*1.5,-.28,0)),dir));}
 function readSimPin(n,analog=false){
  if(pinModes.get(n)===1)return analog?Math.round((signals[n]||0)*1023/255):Number((signals[n]||0)>0);
  if(virtualInputs.has(n)){const v=virtualInputs.get(n);return analog?v:Number(v>511);}
  const uno=state.parts.find(p=>p.type==='uno'),c=circuit(),k=uno?c.root(uno.id+':'+pinName(n)):null,{high,low}=electrical(c);
- const value=readNet(electrical(c),k);
+ const e=electrical(c);if(k&&running&&mode==='test'){const matches=[];for(const p of state.parts.filter(p=>p.type==='ir'&&powered(c,e,p))){for(let i=0;i<5;i++)if(c.root(p.id+':S'+(i+1))===k)matches.push(irValues(p)[i]);}if(matches.length===1&&matches[0]!==null)return analog?matches[0]*1023:matches[0];}
+ const value=readNet(e,k);
  return analog?Math.round(value*1023/255):Number(value>=128);
 }
 function buildSimulationPanel(){
@@ -1189,7 +1235,7 @@ async function importProject(file){
   }
   await saveStepAssets(staged);
   for(const asset of staged){registerStep(asset);refreshStepThumbnail(asset);}
-  const clean={title:project.title.slice(0,200),template:['blink','robot','blank'].includes(project.template)?project.template:'blank',code:project.code,parts:project.parts.map(p=>({id:p.id,type:mapping.get(p.type)||p.type,x:p.x,y:p.y,z:p.z,r:p.r,rx:p.rx||0,rz:p.rz||0,closed:!!p.closed,...(p.stepColor?{stepColor:p.stepColor}:{}),...(isGeometry(p.type)?{geometry:geometryParams(p.type,p.geometry),...(p.booleanMesh?{booleanMesh:validateMesh(p.booleanMesh)}:{}),...(p.customName?{customName:p.customName,customDescription:p.customDescription||''}:{})}:{})})),wires:project.wires.map(w=>({id:w.id,a:w.a,b:w.b,color:w.color})),joints:importedJoints,anchors:importedAnchors,motionJoints:importedMotion,drives:validateDrives(project.drives,project.parts,importedMotion)};clean.robot=validateRobot(project.robot,clean.parts,clean.joints,clean.motionJoints,clean.drives);clean.arena=validateArena(project.arena);
+  const clean={title:project.title.slice(0,200),template:['blink','robot','lineRobot','blank'].includes(project.template)?project.template:'blank',code:project.code,parts:project.parts.map(p=>({id:p.id,type:mapping.get(p.type)||p.type,x:p.x,y:p.y,z:p.z,r:p.r,rx:p.rx||0,rz:p.rz||0,closed:!!p.closed,...(p.stepColor?{stepColor:p.stepColor}:{}),...(isGeometry(p.type)?{geometry:geometryParams(p.type,p.geometry),...(p.booleanMesh?{booleanMesh:validateMesh(p.booleanMesh)}:{}),...(p.customName?{customName:p.customName,customDescription:p.customDescription||''}:{})}:{})})),wires:project.wires.map(w=>({id:w.id,a:w.a,b:w.b,color:w.color})),joints:importedJoints,anchors:importedAnchors,motionJoints:importedMotion,drives:validateDrives(project.drives,project.parts,importedMotion)};clean.robot=validateRobot(project.robot,clean.parts,clean.joints,clean.motionJoints,clean.drives);clean.arena=validateArena(project.arena);
   if(mode!=='build')setMode('build');history=[];future=[];selected=null;restore(JSON.stringify(clean));renderCatalog();resetCam('iso');$('stepStatus').textContent='Đã mở dự án.';notify('Đã mở dự án.');
  }catch(e){$('stepStatus').textContent='Lỗi mở dự án: '+e.message;notify(e.message);console.error(e)}
  finally{stepBusy=false;input.disabled=false;input.value='';}
