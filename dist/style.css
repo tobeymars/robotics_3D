@@ -233,3 +233,17 @@
 #testPrompt.arena-hint{position:absolute;left:16px;bottom:48px;top:auto;transform:none;display:flex;align-items:center;gap:8px;max-width:min(360px,calc(100% - 32px));padding:6px 8px;background:#17282fe8;color:#c5ed88;border:1px solid #506958;border-radius:6px;font-size:11px;z-index:5;box-shadow:none;text-align:left}
 #testPrompt[hidden]{display:none}
 #dismissTestPrompt{flex-shrink:0;font-size:18px;line-height:1;padding:2px 5px;border-radius:3px;color:inherit}
+
+/* Arena Editor V5.1 */
+.arena-dialog{width:min(850px,94vw);max-height:90vh;overflow:auto}
+.arena-editor-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px}
+#arenaPreview{width:100%;height:auto;display:block;background:#20343b;border-radius:6px;cursor:crosshair;touch-action:none}
+.arena-fields{display:grid;gap:7px}
+.arena-fields h3{margin:6px 0 0;font-size:13px}
+.arena-dialog label{display:grid;gap:4px;font-size:12px;margin:4px 0}
+.arena-dialog input,.arena-dialog select{width:100%;min-width:0;padding:6px;background:#14242b;color:inherit;border:1px solid #42575b;border-radius:4px}
+.arena-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.arena-dialog button{padding:6px;border-radius:4px}
+#arenaError{color:#ff9696;min-height:1em}
+#arenaObstacleFields[hidden]{display:none}
+@media(max-width:720px){.arena-editor-grid{grid-template-columns:1fr}.arena-dialog{max-height:88vh}}
