@@ -123,3 +123,11 @@ export function mazeCommand(p,target,track,speed,dt){
  const d=Math.hypot(target.x-p.x,target.z-p.z);if(d<.00001)return {left:0,right:0,done:true};
  const v=Math.min(speed*.7,d/dt)*(target.action===-1?-1:1);return {left:v,right:v,done:false};
 }
+
+ // Ideal downward reflective sensor, active high on dark line. No return when misaligned.
+export function irSurface(a,origin,dir){
+ if(!origin||!dir||dir.y>-.7||origin.y<0||origin.y>2)return null;
+ const t=origin.y/-dir.y,x=origin.x+dir.x*t,z=origin.z+dir.z*t;
+ if(Math.abs(x)>a.width/2||Math.abs(z)>a.length/2)return null;
+ return lineAt(a,x,z);
+}
