@@ -310,3 +310,18 @@
 #guideInventory>div{font-size:11px}.guide-missing{color:#f0b58a}#guideReset{margin-top:4px;font-size:11px}
 /* Keep the guide available at widths where the normal inspector is hidden. */
 @media(max-width:900px){.workspace:has(.lesson-guide:not([hidden])) .inspector{display:flex;position:absolute;right:0;top:0;bottom:0;width:min(270px,45vw);z-index:8;box-shadow:-6px 0 18px #0005}.workspace:has(.lesson-guide:not([hidden])){position:relative}.workspace:has(.lesson-guide:not([hidden])) .inspector:has(#guideBody[hidden]){width:min(210px,40vw);bottom:auto;max-height:115px;overflow:hidden}.workspace:has(.lesson-guide:not([hidden])) .inspector:has(#guideBody[hidden]) .inspect-head{display:none}}
+
+/* Lesson V2.1 authoring */
+.lesson-author-tools{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.lesson-author-tools button,.lesson-author-dialog button:not(.close-dialog){padding:7px 10px;border:1px solid #52676b;border-radius:6px}
+.lesson-author-tools button:disabled{opacity:.4;cursor:not-allowed}
+.lesson-author-dialog{width:min(740px,calc(100vw - 26px));max-height:90vh;overflow:auto;box-sizing:border-box}
+#authorForm{display:grid;gap:10px}#authorForm h3{font-size:14px;color:#d7efbb;margin:10px 0 0}
+#authorForm label{display:grid;gap:5px;font-size:12px;color:#c8dad5}
+#authorForm input,#authorForm textarea,#authorForm select{width:100%;box-sizing:border-box;background:#14242b;color:inherit;border:1px solid #42575b;border-radius:5px;padding:8px;font:inherit}
+#authorForm textarea{resize:vertical}.author-pair,.author-parts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#authorParts label{display:flex;justify-content:space-between;align-items:center;gap:6px;background:#20343b;padding:6px;border-radius:5px}
+#authorParts input{width:65px;flex-shrink:0}.author-step{display:grid;gap:6px;background:#20343b;border:1px solid #40545a;padding:9px;border-radius:6px;margin-bottom:8px}
+.author-step-head{display:flex;align-items:center;gap:5px}.author-step-head strong{flex:1}
+#authorError{color:#ffaf9e;margin:0;white-space:pre-wrap}#authorForm>button.primary{width:100%}
+@media(max-width:540px){.author-parts{grid-template-columns:1fr}}
