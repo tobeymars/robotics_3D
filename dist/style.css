@@ -325,3 +325,14 @@
 .author-step-head{display:flex;align-items:center;gap:5px}.author-step-head strong{flex:1}
 #authorError{color:#ffaf9e;margin:0;white-space:pre-wrap}#authorForm>button.primary{width:100%}
 @media(max-width:540px){.author-parts{grid-template-columns:1fr}}
+
+/* Lesson V2.2 project templates */
+.lesson-models{margin:12px 0;padding:10px;border:1px solid #526b58;border-radius:8px;background:#20343b}
+.lesson-models[hidden]{display:none!important}
+.lesson-models summary{cursor:pointer;color:#d7efbb;font-weight:600}
+.lesson-models p{font-size:12px;margin:8px 0}
+.lesson-model-row{display:grid;gap:5px;margin:9px 0;padding:9px;background:#14242b;border-radius:6px}
+.lesson-model-row div{display:flex;flex-wrap:wrap;gap:5px}
+.lesson-models button{padding:6px 9px;border:1px solid #52676b;border-radius:5px}
+.lesson-models button:disabled{opacity:.4;cursor:not-allowed}
+.lesson-models small{display:block;color:#a6bdb8;margin:5px 0;font-size:11px}
