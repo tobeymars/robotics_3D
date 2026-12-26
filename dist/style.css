@@ -247,3 +247,22 @@
 #arenaError{color:#ff9696;min-height:1em}
 #arenaObstacleFields[hidden]{display:none}
 @media(max-width:720px){.arena-editor-grid{grid-template-columns:1fr}.arena-dialog{max-height:88vh}}
+
+/* Arena action has a text label, unlike the square camera icon. */
+.mode-right #arenaOpen{
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;
+ width:auto;min-width:max-content;height:32px;flex:0 0 auto;
+ padding:0 12px;white-space:nowrap;font-size:13px;font-weight:600;
+ line-height:1;border:1px solid #526b58;border-radius:6px;
+ background:#20372f;color:#c5ed88;
+}
+#arenaOpen svg{width:15px;height:15px;flex:0 0 15px}
+.mode-right #arenaOpen:hover{background:#30483a;border-color:#a0c777}
+.mode-right #arenaOpen:focus-visible{outline:2px solid #c5ed88;outline-offset:2px}
+.mode-right .beta,.mode-right #resetCamera{flex-shrink:0}
+@media(max-width:760px){
+ .mode-right{display:flex;gap:5px}
+ .mode-right .beta{display:none}
+ .mode-right #arenaOpen{padding:0 8px;font-size:12px}
+ .mode-right #resetCamera{display:none}
+}
