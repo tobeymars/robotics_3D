@@ -65,5 +65,22 @@ export function validateArena(raw){
   if(Math.abs(o.x)+ex>raw.width/2||Math.abs(o.z)+ez>raw.length/2)throw Error('Vật cản '+(i+1)+' vượt biên sân.');
   return {kind:o.kind,x:o.x,z:o.z,hx:o.hx,hz,height:o.height,rotation:o.rotation};
  });
- return {width:raw.width,length:raw.length,spawn:{x:s.x,z:s.z,angle:s.angle},obstacles};
+ const track=raw.track??null;
+ if(track!==null&&(!valid(track.width,.5,5)||raw.width<40||raw.length<40))throw Error('Sân dò đường cần tối thiểu 40 × 40 cm, vạch rộng 0.5–5 cm.');
+ return {width:raw.width,length:raw.length,spawn:{x:s.x,z:s.z,angle:s.angle},obstacles,...(track?{track:{width:track.width}}:{})};
+}
+
+export function lineArena(){return {width:100,length:80,spawn:{x:-30,z:0,angle:0},obstacles:[],track:{width:2}};}
+export function trackPoints(a){
+ if(!a.track)return [];
+ const hx=a.width*.3,hz=a.length*.3,r=Math.min(hx,hz)*.45,points=[];
+ for(const [x,z,start] of [[hx-r,hz-r,0],[-hx+r,hz-r,90],[-hx+r,-hz+r,180],[hx-r,-hz+r,270]]){
+  for(let i=0;i<=12;i++){const t=(start+i*90/12)*Math.PI/180;points.push({x:x+r*Math.cos(t),z:z+r*Math.sin(t)});}
+ }
+ return points;
+}
+export function lineAt(a,x,z){
+ const points=trackPoints(a);if(!points.length)return 0;
+ for(let i=0;i<points.length;i++){const p=points[i],q=points[(i+1)%points.length],dx=q.x-p.x,dz=q.z-p.z,t=Math.max(0,Math.min(1,((x-p.x)*dx+(z-p.z)*dz)/(dx*dx+dz*dz||1)));if(Math.hypot(x-p.x-t*dx,z-p.z-t*dz)<=a.track.width/2)return 1;}
+ return 0;
 }
