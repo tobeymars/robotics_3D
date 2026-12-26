@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {defaultArena,validateArena,validateRobot,integrateRobot,footprintBlocked,forwardClearance,stuckTime} from './modules/simulation/robot.js';
+import {defaultArena,validateArena,lineArena,trackPoints,validateRobot,integrateRobot,footprintBlocked,forwardClearance,stuckTime} from './modules/simulation/robot.js';
 import {validateDrives,driveTarget,jointCommand} from './modules/simulation/drives.js';
 import {powered,motorChannels,motorState,servoState,echoDuration} from './modules/simulation/devices.js';
 import {PWM_PINS,outputValue,resolveNets,readNet,ledDuty} from './modules/simulation/signals.js';
@@ -100,7 +100,7 @@ const CATALOG=[
 for(const [id,d] of Object.entries(SHAPES))CATALOG.push({id,name:d.name,short:'Khối tùy chỉnh · cm',cat:'Thiết kế 3D',desc:'Khối hình học có thể chỉnh kích thước và màu trực tiếp.',pins:[]});
 const defs=Object.fromEntries(CATALOG.map(c=>[c.id,c]));
 const palette=['#e75353','#2d4050','#eab650','#559fe5','#5bc894','#b783e3'];
-let state={title:'Arduino · Đèn nhấp nháy',template:'blink',parts:[],wires:[],code:DEFAULT_CODE};let selected=null, pendingPin=null, wireColor=palette[0],mode='build',tool='select',filter='Tất cả',tab='serial',running=false, timer=null, signals={},history=[],future=[],nextId=1,changed=false,toastTimer,drag=null,hitStart=null,suppressClick=false,selectedView='iso',testObjects=[],pressed=new Set(),robotSpeed=0,robotAngle=0,robotPosition=new T.Vector3();
+let state={title:'Arduino · Đèn nhấp nháy',template:'blink',parts:[],wires:[],code:DEFAULT_CODE};let selected=null, pendingPin=null, wireColor=palette[0],mode='build',tool='select',filter='Tất cả',tab='serial',running=false, timer=null, signals={},history=[],future=[],nextId=1,changed=false,toastTimer,drag=null,hitStart=null,suppressClick=false,selectedView='iso',testObjects=[],trackObjects=[],pressed=new Set(),robotSpeed=0,robotAngle=0,robotPosition=new T.Vector3();
 const modelMap=new Map(),pinMap=new Map(),thumbs={};
 let renderer,scene,camera,controls,partsRoot,wiresRoot,assembly,selectionBox,ground,grid,raycaster=new T.Raycaster(),pointer=new T.Vector2(),clock=new T.Clock();
 const mat=(color,roughness=.48,metalness=.02)=>new T.MeshStandardMaterial({color,roughness,metalness});
@@ -1003,6 +1003,7 @@ function renderArenaEditor(){
  const list=$('arenaObstacleList');list.replaceChildren();
  a.obstacles.forEach((o,i)=>{const opt=document.createElement('option');opt.value=i;opt.textContent=(i+1)+'. '+(o.kind==='box'?'Hộp':'Trụ');list.append(opt);});
  list.value=String(arenaSelected);$('arenaObstacleFields').hidden=arenaSelected<0;
+ $('arenaTrackEnabled').checked=!!a.track;$('arenaTrackWidth').value=a.track?.width??2;$('arenaTrackWidth').disabled=!a.track;
  const o=a.obstacles[arenaSelected];if(o)for(const [id,v] of [['arenaKind',o.kind],['arenaX',o.x],['arenaZ',o.z],['arenaW',o.hx*2],['arenaD',o.hz*2],['arenaH',o.height],['arenaRotation',o.rotation]])$(id).value=v;
  $('arenaD').disabled=o?.kind==='cylinder';$('arenaDelete').disabled=!o;drawArenaPreview();
 }
@@ -1010,19 +1011,20 @@ function drawArenaPreview(){
  const a=arenaDraft,cv=$('arenaPreview'),ctx=cv.getContext('2d');const scale=Math.min((cv.width-30)/a.width,(cv.height-30)/a.length);if(!Number.isFinite(scale)||scale<=0)return;
  ctx.clearRect(0,0,cv.width,cv.height);ctx.save();ctx.translate(cv.width/2,cv.height/2);ctx.scale(scale,scale);
  ctx.fillStyle='#405d59';ctx.fillRect(-a.width/2,-a.length/2,a.width,a.length);ctx.strokeStyle='#c1a564';ctx.lineWidth=2/scale;ctx.strokeRect(-a.width/2,-a.length/2,a.width,a.length);
+ if(a.track){const points=trackPoints(a);ctx.strokeStyle='#151b1c';ctx.lineWidth=a.track.width;ctx.lineJoin='round';ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.z):ctx.moveTo(p.x,p.z));ctx.closePath();ctx.stroke();}
  a.obstacles.forEach((o,i)=>{ctx.save();ctx.translate(o.x,o.z);ctx.rotate(-o.rotation*Math.PI/180);ctx.fillStyle=i===arenaSelected?'#c5ed88':'#c7774d';if(o.kind==='cylinder'){ctx.beginPath();ctx.arc(0,0,o.hx,0,Math.PI*2);ctx.fill();}else ctx.fillRect(-o.hx,-o.hz,o.hx*2,o.hz*2);ctx.restore();});
  ctx.save();ctx.translate(a.spawn.x,a.spawn.z);ctx.rotate(-a.spawn.angle*Math.PI/180);ctx.fillStyle='#e3edf1';ctx.fillRect(-3,-3,6,6);ctx.strokeStyle='#173b4c';ctx.lineWidth=1/scale;ctx.beginPath();ctx.moveTo(0,-2);ctx.lineTo(0,5);ctx.lineTo(-1.5,3);ctx.moveTo(0,5);ctx.lineTo(1.5,3);ctx.stroke();ctx.restore();ctx.restore();
 }
 function bindArenaEditor(){
  const number=id=>$(id).value.trim()===''?NaN:Number($(id).value);
- function read(){const a=arenaDraft;a.width=number('arenaWidth');a.length=number('arenaLength');a.spawn={x:number('arenaSpawnX'),z:number('arenaSpawnZ'),angle:number('arenaSpawnAngle')};const o=a.obstacles[arenaSelected];if(o)Object.assign(o,{kind:$('arenaKind').value,x:number('arenaX'),z:number('arenaZ'),hx:number('arenaW')/2,hz:($('arenaKind').value==='cylinder'?number('arenaW'):number('arenaD'))/2,height:number('arenaH'),rotation:number('arenaRotation')});}
- const ids=['arenaWidth','arenaLength','arenaSpawnX','arenaSpawnZ','arenaSpawnAngle','arenaKind','arenaX','arenaZ','arenaW','arenaD','arenaH','arenaRotation'];
- for(const id of ids)$(id).onchange=()=>{read();$('arenaD').disabled=$('arenaKind').value==='cylinder';try{validateArena(arenaDraft);$('arenaError').textContent='';drawArenaPreview();}catch(e){$('arenaError').textContent=e.message;}};
+ function read(){const a=arenaDraft;a.width=number('arenaWidth');a.length=number('arenaLength');if($('arenaTrackEnabled').checked)a.track={width:number('arenaTrackWidth')};else delete a.track;a.spawn={x:number('arenaSpawnX'),z:number('arenaSpawnZ'),angle:number('arenaSpawnAngle')};const o=a.obstacles[arenaSelected];if(o)Object.assign(o,{kind:$('arenaKind').value,x:number('arenaX'),z:number('arenaZ'),hx:number('arenaW')/2,hz:($('arenaKind').value==='cylinder'?number('arenaW'):number('arenaD'))/2,height:number('arenaH'),rotation:number('arenaRotation')});}
+ const ids=['arenaTrackEnabled','arenaTrackWidth','arenaWidth','arenaLength','arenaSpawnX','arenaSpawnZ','arenaSpawnAngle','arenaKind','arenaX','arenaZ','arenaW','arenaD','arenaH','arenaRotation'];
+ for(const id of ids)$(id).onchange=()=>{read();$('arenaTrackWidth').disabled=!arenaDraft.track;$('arenaD').disabled=$('arenaKind').value==='cylinder';try{validateArena(arenaDraft);$('arenaError').textContent='';drawArenaPreview();}catch(e){$('arenaError').textContent=e.message;}};
  $('arenaObstacleList').onchange=()=>{read();arenaSelected=Number($('arenaObstacleList').value);renderArenaEditor();};
  $('arenaAdd').onclick=()=>{read();if(arenaDraft.obstacles.length>=40)return;arenaDraft.obstacles.push({kind:'box',x:0,z:Math.min(8,arenaDraft.length/2-2),hx:1,hz:1,height:3,rotation:0});arenaSelected=arenaDraft.obstacles.length-1;renderArenaEditor();};
  $('arenaDeselect').onclick=()=>{read();arenaSelected=-1;renderArenaEditor();};
  $('arenaDelete').onclick=()=>{read();if(arenaSelected<0)return;arenaDraft.obstacles.splice(arenaSelected,1);arenaSelected=-1;renderArenaEditor();};
- $('arenaPreset').onchange=()=>{const v=$('arenaPreset').value;if(v==='custom')return;arenaDraft=defaultArena();if(v==='empty')arenaDraft.obstacles=[];if(v==='maze'){arenaDraft.width=80;arenaDraft.length=60;arenaDraft.spawn={x:-25,z:-20,angle:0};arenaDraft.obstacles=[{x:-10,z:-4,hx:1,hz:15},{x:10,z:8,hx:1,hz:15},{x:26,z:-8,hx:1,hz:13}].map(o=>({...o,kind:'box',height:3,rotation:0}));}arenaSelected=-1;renderArenaEditor();$('arenaPreset').value='custom';};
+ $('arenaPreset').onchange=()=>{const v=$('arenaPreset').value;if(v==='custom')return;arenaDraft=v==='line'?lineArena():defaultArena();if(v==='empty')arenaDraft.obstacles=[];if(v==='maze'){arenaDraft.width=80;arenaDraft.length=60;arenaDraft.spawn={x:-25,z:-20,angle:0};arenaDraft.obstacles=[{x:-10,z:-4,hx:1,hz:15},{x:10,z:8,hx:1,hz:15},{x:26,z:-8,hx:1,hz:13}].map(o=>({...o,kind:'box',height:3,rotation:0}));}arenaSelected=-1;renderArenaEditor();$('arenaPreset').value='custom';};
  const cv=$('arenaPreview');let dragging=false;
  function movePreview(e){
   const r=cv.getBoundingClientRect(),a=arenaDraft;
@@ -1050,12 +1052,22 @@ function enterTest(){
  for(const x of [-ARENA.x-.5,ARENA.x+.5])testObjects.push(meshBox(scene,1,3,2*ARENA.z+2,x,1.5,0,wall));
  for(const z of [-ARENA.z-.5,ARENA.z+.5])testObjects.push(meshBox(scene,2*ARENA.x+2,3,1,0,1.5,z,wall));
  for(const o of arenaLayout().obstacles){const mesh=o.kind==='cylinder'?cyl(scene,o.hx,o.hx,o.height,o.x,o.height/2,o.z,obstacle):meshBox(scene,o.hx*2,o.height,o.hz*2,o.x,o.height/2,o.z,obstacle);mesh.rotation.y=o.rotation*Math.PI/180;testObjects.push(mesh);}
+ const layout=arenaLayout();
+ if(layout.track){
+  const material=new T.MeshBasicMaterial({color:0x101516}),pts=trackPoints(layout),w=layout.track.width;
+  const vertices=[];
+  for(let i=0;i<pts.length;i++){const p=pts[i],q=pts[(i+1)%pts.length],dx=q.x-p.x,dz=q.z-p.z,len=Math.hypot(dx,dz)||1,nx=-dz/len*w/2,nz=dx/len*w/2;
+   vertices.push(p.x+nx,.025,p.z+nz,p.x-nx,.025,p.z-nz,q.x+nx,.025,q.z+nz,q.x+nx,.025,q.z+nz,p.x-nx,.025,p.z-nz,q.x-nx,.025,q.z-nz);
+   for(let k=0;k<12;k++){const t=k*Math.PI/6,u=(k+1)*Math.PI/6;vertices.push(p.x,.025,p.z,p.x+Math.cos(t)*w/2,.025,p.z+Math.sin(t)*w/2,p.x+Math.cos(u)*w/2,.025,p.z+Math.sin(u)*w/2);}
+  }
+  const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));material.side=T.DoubleSide;const mesh=new T.Mesh(geometry,material);scene.add(mesh);trackObjects.push(mesh);
+ }
  const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(new Float32Array(42),3));robotBeam=new T.LineSegments(geometry,new T.LineBasicMaterial({color:0xc5ed88}));robotBeam.frustumCulled=false;robotBeam.visible=false;scene.add(robotBeam);
  robotFootprint={cx:0,cz:0,hx:6,hz:5};if(activeRobot){const bounds=new T.Box3();assembly.updateMatrixWorld(true);const inverse=assembly.matrixWorld.clone().invert();partsRoot.traverse(o=>{if(o.isMesh){if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();if(o.geometry.boundingBox)bounds.union(o.geometry.boundingBox.clone().applyMatrix4(inverse.clone().multiply(o.matrixWorld)));}});if(!bounds.isEmpty())robotFootprint={cx:(bounds.min.x+bounds.max.x)/2,cz:(bounds.min.z+bounds.max.z)/2,hx:(bounds.max.x-bounds.min.x)/2+.05,hz:(bounds.max.z-bounds.min.z)/2+.05};}
  $('testPromptText').textContent=activeRobot?'Xe V5: bấm Chạy mô phỏng để chạy bằng Arduino.':'Chưa cấu hình xe. Mở mẫu Robot 2 bánh V5 hoặc cấu hình trong Lắp ráp.';
  grid.visible=false;resetCam('top');controls.target.set(0,0,0);controls.update();showTab('serial');refreshRobotMonitor();log('Sân thử V5: chuyển động theo PWM, cảm biến tia 3D theo hướng mắt.');
 }
-function exitTest(){if(robotBeam){scene.remove(robotBeam);robotBeam.geometry.dispose();robotBeam.material.dispose();robotBeam=null;}activeRobot=null;resetRobotPose();for(const o of testObjects){scene.remove(o);if(o.geometry!==unitBox)o.geometry.dispose();}testObjects=[];robotPosition.set(0,0,0);robotAngle=0;assembly.position.set(0,0,0);assembly.rotation.set(0,0,0);grid.visible=true;$('testPrompt').hidden=true;pressed.clear();resetCam('iso')}
+function exitTest(){for(const o of trackObjects){scene.remove(o);o.geometry.dispose();o.material.dispose();}trackObjects=[];if(robotBeam){scene.remove(robotBeam);robotBeam.geometry.dispose();robotBeam.material.dispose();robotBeam=null;}activeRobot=null;resetRobotPose();for(const o of testObjects){scene.remove(o);if(o.geometry!==unitBox)o.geometry.dispose();}testObjects=[];robotPosition.set(0,0,0);robotAngle=0;assembly.position.set(0,0,0);assembly.rotation.set(0,0,0);grid.visible=true;$('testPrompt').hidden=true;pressed.clear();resetCam('iso')}
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.05);if(running&&!paused){try{advanceMechanics(dt);}catch(e){log(e.message,'err');stop(false);notify(e.message);}}if(running&&!paused)for(const [id,d] of deviceStates){const rotor=modelMap.get(id)?.extras.rotor;if(rotor&&d.speed)rotor.rotation.x=(rotor.rotation.x+d.speed*dt*15)%(Math.PI*2);}if(mode==='test'&&running&&!paused&&activeRobot){try{advanceRobot(dt);}catch(e){log(e.message,'err');stop(false);notify(e.message);}}
  controls.update();selectionBox?.update();if(!renderer.isSoftware||performance.now()-renderer.lastRender>45){renderer.lastRender=performance.now();renderer.render(scene,camera)}}
 function projectFilename(name){
