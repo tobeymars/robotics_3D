@@ -1324,10 +1324,15 @@ function commitAuthor(){
 function shareLesson(){const l=getLesson(selectedLessonId);if(!l)return;const copy=l.custom?l:validateCustom({...l,id:newLessonId(),arena:l.arena||'empty',hints:l.steps.map((_,i)=>lessonHint(l.id,i))});downloadBlob(new Blob([JSON.stringify(studentLessonPack(copy),null,2)],{type:'application/json'}),projectFilename(l.title));}
 async function importAuthor(file){try{if(file.size>4*1024*1024)throw Error('File bài giảng vượt 4 MB.');const raw=JSON.parse(await file.text()),teacher=raw?.format==='robolab-lessons-teacher-v1';const source=parseLessonPack(teacher?{...raw,format:'robolab-lessons-v1'}:raw);const items=source.map(l=>({...l,id:newLessonId()}));const nextSolutions={...teacherSolutions};for(let i=0;i<items.length;i++){if(items[i].starter)items[i].starter=cleanLessonModel(items[i].starter);if(teacher&&raw.solutions&&Object.hasOwn(raw.solutions,source[i].id))nextSolutions[items[i].id]=cleanLessonModel(raw.solutions[source[i].id]);}const old=getCustomLessons();saveAuthorLessons([...old,...items]);try{if(teacher)saveSolutions(nextSolutions);}catch(e){saveAuthorLessons(old);throw e;}selectedLessonId=items[0].id;$('lessonSource').value='custom';$('lessonLevel').value='all';$('lessonSearch').value='';renderLessonList();notify('Đã nhập '+items.length+' bài giảng.');}catch(e){notify(e.message);}finally{$('lessonImportFile').value='';}}
 
+function lessonPinValid(type,pin){
+ if(type==='uno')return /^(D(?:[0-9]|1[0-3])|A[0-5]|VIN|GND|GND2|5V|3V3|RESET)$/.test(pin);
+ if(type==='bread')return /^(?:[a-j]|[PN][+-])(?:[1-9]|1[0-4])$/.test(pin);
+ return defs[type].pins.includes(pin);
+}
 function cleanLessonModel(raw){
  const p=validateLessonProject(raw),ids=new Set(p.parts.map(x=>x.id));
  for(const part of p.parts){if(!Object.hasOwn(defs,part.type))throw Error('Linh kiện không tồn tại.');if(isGeometry(part.type)){part.geometry=geometryParams(part.type,part.geometry);if(part.booleanMesh!==undefined)part.booleanMesh=validateMesh(part.booleanMesh);if(part.customName!==undefined&&(typeof part.customName!=='string'||part.customName.length>80))throw Error('Tên khối không hợp lệ.');if(part.customDescription!==undefined&&(typeof part.customDescription!=='string'||part.customDescription.length>300))throw Error('Mô tả khối không hợp lệ.');}else if(part.booleanMesh!==undefined)throw Error('Mesh sai loại.');}
- const byId=new Map(p.parts.map(x=>[x.id,x]));for(const w of p.wires)for(const endpoint of [w.a,w.b]){const [id,pin]=endpoint.split(':');if(!defs[byId.get(id).type].pins.some(x=>typeof x==='string'?x===pin:x.name===pin||x.id===pin))throw Error('Chân dây nối không tồn tại: '+endpoint);}
+ const byId=new Map(p.parts.map(x=>[x.id,x]));for(const w of p.wires)for(const endpoint of [w.a,w.b]){const [id,pin]=endpoint.split(':');if(!lessonPinValid(byId.get(id).type,pin))throw Error('Chân dây nối không tồn tại: '+endpoint);}
  p.joints=validateJoints(p.joints,ids);p.anchors=validateAnchors(p.anchors,ids);p.motionJoints=validateMotion(p.motionJoints,p.parts,p.anchors,p.joints);p.drives=validateDrives(p.drives,p.parts,p.motionJoints);p.robot=validateRobot(p.robot,p.parts,p.joints,p.motionJoints,p.drives);p.arena=validateArena(p.arena);return p;
 }
 function saveSolutions(next){localStorage.setItem(SOLUTION_STORAGE,JSON.stringify(next));teacherSolutions=next;}
