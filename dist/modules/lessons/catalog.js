@@ -13,7 +13,7 @@ export const CUSTOM_TYPES=Object.freeze(['uno','bread','led','resistor','battery
 let customLessons=[];
 export function allLessons(){return [...LESSONS,...customLessons];}
 export function getLesson(id){return allLessons().find(l=>l.id===id)||null;}
-export function validateLesson(raw){if(raw==null)return null;if(typeof raw!=='object')return null;let l=getLesson(raw.id);if(raw.definition&&typeof raw.id==='string'&&raw.id.startsWith('C-')){try{const d=validateCustom(raw.definition);if(d.id===raw.id)l=d;}catch{}}if(!l)return null;const n=l.steps.length;return {id:raw.id,...(l.custom?{definition:l}:{}),step:Number.isInteger(raw.step)?Math.max(0,Math.min(n-1,raw.step)):0,done:Array.isArray(raw.done)?[...new Set(raw.done.filter(i=>Number.isInteger(i)&&i>=0&&i<n))].sort((a,b)=>a-b):[],collapsed:raw.collapsed===true};}
+export function validateLesson(raw){if(raw==null)return null;if(typeof raw!=='object')return null;let l=getLesson(raw.id);if(raw.definition&&typeof raw.id==='string'&&raw.id.startsWith('C-')){try{const d=validateCustom(raw.definition);if(d.id===raw.id)l=d;}catch{}}if(!l)return null;const n=l.steps.length;const definition=l.custom?{...l}:null;if(definition)delete definition.starter;return {id:raw.id,...(definition?{definition}:{}),step:Number.isInteger(raw.step)?Math.max(0,Math.min(n-1,raw.step)):0,done:Array.isArray(raw.done)?[...new Set(raw.done.filter(i=>Number.isInteger(i)&&i>=0&&i<n))].sort((a,b)=>a-b):[],collapsed:raw.collapsed===true};}
 export function filterLessons(query='',level='all',source='all'){const fold=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').toLowerCase();const q=fold(query.trim());return allLessons().filter(l=>(source==='all'||(source==='custom')===!!l.custom)&&(level==='all'||l.level===level)&&fold(l.id+' '+l.title+' '+l.goal).includes(q));}
 export function inventory(lesson,parts=[]){return Object.entries(lesson.parts).map(([type,required])=>{const actual=parts.filter(p=>p.type===type).length;return {type,required,actual,ready:actual>=required};});}
 
@@ -48,8 +48,20 @@ export function validateCustom(raw){
  if(!Array.isArray(hints)||hints.length!==steps.length)throw Error('Gợi ý phải tương ứng với từng bước.');
  if(!Array.isArray(raw.concepts)||raw.concepts.length>20)throw Error('Danh sách kiến thức không hợp lệ.');
  if(!['empty','obstacle','line'].includes(raw.arena))throw Error('Mẫu sân không hợp lệ.');
- return {id:raw.id,custom:true,title:str(raw.title,120),goal:str(raw.goal,3000),level:raw.level,minutes:raw.minutes,parts,concepts:raw.concepts.map(v=>str(v,200)),steps,hints:hints.map(v=>str(v,2000,false)),outcome:str(raw.outcome,3000),arena:raw.arena};
+ return {id:raw.id,custom:true,title:str(raw.title,120),goal:str(raw.goal,3000),level:raw.level,minutes:raw.minutes,parts,concepts:raw.concepts.map(v=>str(v,200)),steps,hints:hints.map(v=>str(v,2000,false)),outcome:str(raw.outcome,3000),arena:raw.arena,...(raw.starter!=null?{starter:validateLessonProject(raw.starter)}:{})};
 }
 export function setCustomLessons(items){if(!Array.isArray(items)||items.length>100)throw Error('Tối đa 100 bài giảng tự tạo.');const next=items.map(validateCustom);if(new Set(next.map(l=>l.id)).size!==next.length)throw Error('Trùng mã bài giảng.');customLessons=next;return next;}
 export function getCustomLessons(){return customLessons.slice();}
 export function parseLessonPack(raw){if(raw?.format!=='robolab-lessons-v1'||!Array.isArray(raw.lessons)||raw.lessons.length<1||raw.lessons.length>100)throw Error('File bài giảng không hợp lệ.');return raw.lessons.map(validateCustom);}
+
+export function validateLessonProject(raw){
+ if(!raw||typeof raw!=='object'||Array.isArray(raw)||!Array.isArray(raw.parts)||raw.parts.length>500||!Array.isArray(raw.wires)||raw.wires.length>2000||typeof raw.code!=='string'||raw.code.length>100000||typeof raw.title!=='string'||raw.title.length>200)throw Error('Cấu trúc mô hình bài giảng không hợp lệ.');
+ const ids=new Set(),types=new Map();
+ for(const p of raw.parts){if(!p||typeof p.id!=='string'||!/^p\d{1,9}$/.test(p.id)||ids.has(p.id)||!CUSTOM_TYPES.includes(p.type)||!['x','y','z','r'].every(k=>Number.isFinite(p[k])&&Math.abs(p[k])<=100000)||!['rx','rz'].every(k=>p[k]===undefined||Number.isFinite(p[k])&&Math.abs(p[k])<=360000))throw Error('Mô hình bài giảng chỉ hỗ trợ linh kiện có sẵn và khối hình học cơ bản.');ids.add(p.id);types.set(p.id,p.type);}
+ const wires=new Set();for(const w of raw.wires){if(!w||typeof w.id!=='string'||!/^w[\w-]+$/.test(w.id)||wires.has(w.id)||![w.a,w.b].every(k=>typeof k==='string'&&/^p\d{1,9}:[\w+.-]+$/.test(k)&&ids.has(k.split(':')[0]))||!/^#[a-f0-9]{6}$/i.test(w.color))throw Error('Dây nối mô hình không hợp lệ.');wires.add(w.id);}
+ const out={title:raw.title,template:'blank',parts:raw.parts,wires:raw.wires,code:raw.code,joints:raw.joints||[],anchors:raw.anchors||[],motionJoints:raw.motionJoints||[],drives:raw.drives||[],robot:raw.robot||null,arena:raw.arena};
+ const json=JSON.stringify(out);if(json.length>500000)throw Error('Mỗi mô hình bài giảng tối đa 500.000 ký tự JSON.');
+ return JSON.parse(json);
+}
+export function studentLessonPack(l){return {format:'robolab-lessons-v1',lessons:[validateCustom(l)]};}
+export function teacherLessonPack(l,solution){return {format:'robolab-lessons-teacher-v1',lessons:[validateCustom(l)],solutions:solution?{[l.id]:validateLessonProject(solution)}:{}};}
