@@ -10,6 +10,25 @@ export const LESSONS=Object.freeze([
 export const LEVELS={basic:'Cơ bản',intermediate:'Trung bình',advanced:'Nâng cao'};
 export const EMPTY_SKETCH='void setup() {\n  // Viết cấu hình tại đây\n}\n\nvoid loop() {\n  // Viết chương trình tại đây\n}\n';
 export function getLesson(id){return LESSONS.find(l=>l.id===id)||null;}
-export function validateLesson(raw){if(raw==null)return null;if(typeof raw!=='object'||!getLesson(raw.id))return null;return {id:raw.id};}
+export function validateLesson(raw){if(raw==null)return null;if(typeof raw!=='object'||!getLesson(raw.id))return null;const n=getLesson(raw.id).steps.length;return {id:raw.id,step:Number.isInteger(raw.step)?Math.max(0,Math.min(n-1,raw.step)):0,done:Array.isArray(raw.done)?[...new Set(raw.done.filter(i=>Number.isInteger(i)&&i>=0&&i<n))].sort((a,b)=>a-b):[],collapsed:raw.collapsed===true};}
 export function filterLessons(query='',level='all'){const fold=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').toLowerCase();const q=fold(query.trim());return LESSONS.filter(l=>(level==='all'||l.level===level)&&fold(l.id+' '+l.title+' '+l.goal).includes(q));}
 export function inventory(lesson,parts=[]){return Object.entries(lesson.parts).map(([type,required])=>{const actual=parts.filter(p=>p.type===type).length;return {type,required,actual,ready:actual>=required};});}
+
+const HINTS={
+ L01:['LED có hai chân A (anode) và K (cathode).','Điện trở phải nằm nối tiếp, không nối tắt qua dây.','pinMode, digitalWrite và delay là các lệnh cần dùng.','Quan sát trạng thái LED trong ít nhất ba chu kỳ.'],
+ L02:['Dùng điện trở hạn dòng cho LED.','INPUT_PULLUP cho HIGH khi thả và LOW khi nhấn.','Dùng if/else để đổi trạng thái đầu ra.','Thử cả hai trạng thái nút, không chỉ một trạng thái.'],
+ L03:['Không cấp Motor trực tiếp từ GPIO.','GND Arduino và driver phải chung; pin 6V không nối vào 5V Arduino.','ENA điều chỉnh PWM, IN1/IN2 quyết định chiều.','Quan sát tốc độ, chiều và trạng thái dừng.'],
+ L04:['Chân SIG nhận tín hiệu điều khiển.','Kiểm tra VCC và GND trước khi chạy.','Dùng Servo.h, attach và write.','Đợi đủ thời gian giữa các góc.'],
+ L05:['Gắn cảm biến hướng về phía trước.','Hai bánh cần khớp quay và truyền động tương ứng.','TRIG phát xung, ECHO trả thời gian; nhớ GND chung.','Dùng khoảng cách để quyết định tiến, lùi và xoay.','Quan sát phản ứng với vật cản, không dùng A*.'],
+ L06:['Mắt IR hướng xuống mặt sân và đặt phía trước trục bánh.','Kiểm tra cả hai bánh quay được.','S1 bên trái tới S5 bên phải; HIGH là vạch đen trong mô phỏng.','So sánh tín hiệu trái/phải để điều chỉnh PWM.','Quan sát robot qua góc cua và hết một vòng.']
+};
+export function lessonHint(id,step){return HINTS[id]?.[step]||'';}
+export function guideChange(raw,action){const s=validateLesson(raw);if(!s)return null;const n=getLesson(s.id).steps.length;
+ if(action==='next')s.step=Math.min(n-1,s.step+1);
+ if(action==='prev')s.step=Math.max(0,s.step-1);
+ if(action==='toggle')s.done=s.done.includes(s.step)?s.done.filter(i=>i!==s.step):[...s.done,s.step].sort((a,b)=>a-b);
+ if(action==='collapse')s.collapsed=!s.collapsed;
+ if(action==='reset'){s.step=0;s.done=[];}
+ if(Number.isInteger(action)&&action>=0&&action<n)s.step=action;
+ return s;
+}
