@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {defaultArena,validateArena,lineArena,trackPoints,validateRobot,integrateRobot,footprintBlocked,forwardClearance,stuckTime} from './modules/simulation/robot.js';
+import {defaultArena,validateArena,lineArena,trackPoints,mazePlan,mazeCommand,validateRobot,integrateRobot,footprintBlocked,forwardClearance,stuckTime} from './modules/simulation/robot.js';
 import {validateDrives,driveTarget,jointCommand} from './modules/simulation/drives.js';
 import {powered,motorChannels,motorState,servoState,echoDuration} from './modules/simulation/devices.js';
 import {PWM_PINS,outputValue,resolveNets,readNet,ledDuty} from './modules/simulation/signals.js';
@@ -927,6 +927,7 @@ function advanceRuntime(ms=0){
  catch(e){log('Lỗi thực thi: '+e.message,'err');stop(false);notify(e.message);}
 }
 function toggleSimulationPause(){
+ if(running&&mazeRoute){paused=!paused;refreshSimulationPanel();return;}
  if(!running||!runtime)return;
  if(!paused){remaining=Math.max(0,due-performance.now());clearTimeout(timer);timer=null;paused=true;log('Tạm dừng mô phỏng.');}
  else{paused=false;log('Tiếp tục mô phỏng.');scheduleRuntime(scheduledDelay,remaining);}
@@ -934,6 +935,7 @@ function toggleSimulationPause(){
 }
 function start(){
  if(running)return stop();
+ if(mode==='test'&&mazeStatus){endMechanics();resetRobotPose();}
  if(mode==='test'&&!activeRobot)return notify('Cấu hình xe hai bánh hoặc mở dự án mẫu V5 trước.');
  if(mode==='test'&&footprintBlocked({x:robotPosition.x,z:robotPosition.z,angle:robotAngle},robotFootprint,arenaLayout().obstacles,arenaLimits()))return notify('Vị trí xuất phát chồng lên vật cản hoặc thành sân. Hãy chỉnh sân.');
  state.code=$('code').value;autoSave();signals={};pinModes.clear();servoCommands.clear();sensorTriggers.clear();simElapsed=0;
@@ -945,19 +947,20 @@ function start(){
  try{runtime=hasUno?createRuntime(compileSketch(state.code),{
  mode(n,m){pinModes.set(n,m);if(m===1)signals[n]=0;else delete signals[n];applySignals();assertSignalSafety();},
  write(n,v,kind){if(pinModes.get(n)!==1)throw Error('Chân '+pinName(n)+' chưa được cấu hình OUTPUT.');const previous=signals[n]||0;signals[n]=outputValue(n,v,kind);trackTrigger(n,previous,signals[n]);applySignals();assertSignalSafety();},
- read:readSimPin,jointWrite:commandJoint,jointRead:readJoint,robotStuck(){return robotStall>=1.5?1:0;},robotClearance(){if(mode!=='test'||!activeRobot)throw Error('robotClearance cần xe trên sân thử.');return forwardClearance({x:robotPosition.x,z:robotPosition.z,angle:robotAngle},robotFootprint,20,arenaLayout().obstacles,arenaLimits());},servo(s,action){if(action==='detach'){servoCommands.delete(s);}else{servoCommands.set(s,{pin:s.pin,angle:s.angle});}applySignals();},pulse:readEcho,print(s){log(s,'ok')}
+ read:readSimPin,jointWrite:commandJoint,jointRead:readJoint,robotX(){return robotPosition.x;},robotZ(){return robotPosition.z;},robotHeading(){return ((robotAngle*180/Math.PI+180)%360+360)%360-180;},robotStuck(){return robotStall>=1.5?1:0;},robotClearance(){if(mode!=='test'||!activeRobot)throw Error('robotClearance cần xe trên sân thử.');return forwardClearance({x:robotPosition.x,z:robotPosition.z,angle:robotAngle},robotFootprint,20,arenaLayout().obstacles,arenaLimits());},servo(s,action){if(action==='detach'){servoCommands.delete(s);}else{servoCommands.set(s,{pin:s.pin,angle:s.angle});}applySignals();},pulse:readEcho,print(s){log(s,'ok')}
  }):null;}catch(e){log('Lỗi sketch: '+e.message,'err');showTab('serial');notify(e.message);return;}
  try{beginMechanics();}catch(e){runtime=null;return notify(e.message);}running=true;paused=false;if(mode==='test')$('testPrompt').hidden=true;$('run').classList.add('running');$('run').innerHTML='■ &nbsp; Dừng mô phỏng';$('footerMessage').textContent='Đang mô phỏng logic';log('Bắt đầu mô phỏng Arduino V5.','ok');showTab('serial');applySignals();refreshSimulationPanel();if(runtime)advanceRuntime();
 }
 function stop(show=true){if(timer)clearTimeout(timer);timer=null;const was=running;running=false;paused=false;endMechanics();if(mode==='test')resetRobotPose();runtime=null;signals={};pinModes.clear();servoCommands.clear();sensorTriggers.clear();simElapsed=0;if($('run')){$('run').classList.remove('running');$('run').innerHTML='<span>▶</span> Chạy mô phỏng';$('footerMessage').textContent='Bàn thực hành sẵn sàng'}if(partsRoot)applySignals();refreshSimulationPanel();if(was&&show)log('Đã dừng mô phỏng.');}
 let activeRobot=null,robotFootprint={cx:0,cz:0,hx:6,hz:5},robotHit=false,robotStall=0,robotDistance=0,robotBeam=null,robotMonitorAt=0;
+let mazeRoute=null,mazeIndex=0,mazeLine=null,mazeGoalMesh=null,mazeRetries=0,mazeStatus='';
 function configureRobot(){
  const motors=state.parts.filter(p=>p.type==='motor'),chassis=state.parts.filter(p=>p.type==='chassis');
  if(chassis.length!==1||motors.length!==2)return notify('Cần đúng một khung xe và hai Motor.');
  const left=motors.slice().sort((a,b)=>a.x-b.x)[0],right=motors.find(p=>p!==left);
  try{const cfg=validateRobot({chassis:chassis[0].id,left:left.id,right:right.id,leftSign:1,rightSign:1,track:Math.max(2,Math.abs(left.x-right.x)+4.48),speed:6},state.parts,joints(),motionJoints(),drives());stop(false);checkpoint();state.robot=cfg;autoSave();updateUI();notify('Đã cấu hình xe hai bánh theo vị trí X trái/phải.');}catch(e){notify(e.message);}
 }
-function resetRobotPose(){const s=mode==='test'?arenaLayout().spawn:{x:0,z:0,angle:0};robotPosition.set(s.x,0,s.z);robotAngle=s.angle*Math.PI/180;robotSpeed=0;robotHit=false;robotStall=0;robotDistance=0;if(assembly){assembly.position.copy(robotPosition);assembly.rotation.y=robotAngle;assembly.updateMatrixWorld(true);}if(robotBeam)robotBeam.visible=false;}
+function resetRobotPose(){clearMazeRoute();const s=mode==='test'?arenaLayout().spawn:{x:0,z:0,angle:0};robotPosition.set(s.x,0,s.z);robotAngle=s.angle*Math.PI/180;robotSpeed=0;robotHit=false;robotStall=0;robotDistance=0;if(assembly){assembly.position.copy(robotPosition);assembly.rotation.y=robotAngle;assembly.updateMatrixWorld(true);}if(robotBeam)robotBeam.visible=false;}
 function robotSensorDistance(p){
  if(mode!=='test'||!activeRobot)return sensorDistances.get(p.id)??50;
  const g=modelMap.get(p.id)?.g;if(!g)return null;
@@ -976,11 +979,12 @@ function refreshRobotMonitor(){
  $('robotConfigStatus').textContent=cfg?'Trái '+name(cfg.left)+' · Phải '+name(cfg.right)+' · '+cfg.speed+' cm/s':'Chưa cấu hình xe';
  $('robotConfigure').disabled=running||mode!=='build';
  $('robotPositionInfo').textContent='X '+robotPosition.x.toFixed(1)+' · Z '+robotPosition.z.toFixed(1)+' cm · '+Math.round(robotAngle*180/Math.PI)+'°';
- $('robotDriveInfo').textContent=robotStall>=1.5?'Bị kẹt ≥ 1.5 giây':robotHit?'Va chạm – chặn chuyển động':running&&activeRobot?(paused?'Tạm dừng':'Đã đi '+robotDistance.toFixed(1)+' cm'):'Dừng';
+ $('robotDriveInfo').textContent=mazeStatus?mazeStatus:robotStall>=1.5?'Bị kẹt ≥ 1.5 giây':robotHit?'Va chạm – chặn chuyển động':running&&activeRobot?(paused?'Tạm dừng':'Đã đi '+robotDistance.toFixed(1)+' cm'):'Dừng';
  $('robotDriveInfo').classList.toggle('robot-hit',robotHit);
 }
 function advanceRobot(dt){
  if(!activeRobot)return;
+ if(mazeRoute){advanceMaze(dt);return;}
  const cfg=activeRobot,l=(deviceStates.get(cfg.left)?.speed||0)*cfg.leftSign*cfg.speed,r=(deviceStates.get(cfg.right)?.speed||0)*cfg.rightSign*cfg.speed;
  const p={x:robotPosition.x,z:robotPosition.z,angle:robotAngle},next=integrateRobot(p,l,r,cfg.track,dt);
  const hit=footprintBlocked(next,robotFootprint,arenaLayout().obstacles,arenaLimits());
@@ -991,15 +995,56 @@ function advanceRobot(dt){
  if(performance.now()-robotMonitorAt>150){robotMonitorAt=performance.now();refreshRobotMonitor();const s=state.parts.find(p=>p.type==='sensor');if(s)robotSensorDistance(s);}
 }
 
-let arenaDraft=null,arenaSelected=-1;
+
+function clearMazeRoute(){mazeRoute=null;mazeIndex=0;mazeRetries=0;mazeStatus='';if(mazeLine){scene.remove(mazeLine);mazeLine.geometry.dispose();mazeLine.material.dispose();mazeLine=null;}}
+function mazePose(){return {x:robotPosition.x,z:robotPosition.z,angle:robotAngle};}
+function planMaze(){
+ mazeRoute=mazePlan(arenaLayout(),robotFootprint,mazePose(),arenaLayout().goal);mazeIndex=0;
+ if(mazeLine){scene.remove(mazeLine);mazeLine.geometry.dispose();mazeLine.material.dispose();}
+ const pts=[mazePose(),...mazeRoute].map(p=>new T.Vector3(p.x,.08,p.z));
+ mazeLine=new T.Line(new T.BufferGeometry().setFromPoints(pts),new T.LineBasicMaterial({color:0x91f0a5}));scene.add(mazeLine);
+}
+function startMaze(){
+ if(running)return notify('Dừng mô phỏng trước khi tìm đường.');
+ if(mode!=='test')setMode('test');
+ if(!activeRobot)return notify('Cần cấu hình robot hai bánh.');
+ if(!arenaLayout().goal)return notify('Hãy đặt điểm đích trong Thiết kế sân.');
+ try{resetRobotPose();planMaze();beginMechanics();}catch(e){clearMazeRoute();return notify(e.message);}
+ running=true;paused=false;runtime=null;mazeStatus='Maze Solver đang chạy';$('run').classList.add('running');$('run').innerHTML='■ &nbsp; Dừng mô phỏng';$('testPrompt').hidden=true;
+ log('Maze Solver: '+mazeRoute.length+' bước, điều khiển theo tọa độ.','ok');showTab('serial');refreshSimulationPanel();
+}
+function mazeMotor(l,r){
+ const cfg=activeRobot;
+ for(const [id,v,sign] of [[cfg.left,l,cfg.leftSign],[cfg.right,r,cfg.rightSign]])deviceStates.set(id,{label:'DC Motor',speed:v/cfg.speed*sign,text:Math.round(Math.abs(v/cfg.speed)*100)+'%'});
+}
+function finishMaze(ok,message){
+ mazeMotor(0,0);running=false;paused=false;mazeRoute=null;mazeStatus=message;$('run').classList.remove('running');$('run').innerHTML='<span>▶</span> Chạy mô phỏng';log(message,ok?'ok':'err');refreshSimulationPanel();
+}
+function advanceMaze(dt){
+ const cfg=activeRobot,p=mazePose();if(dt<=0)return;
+ while(mazeIndex<mazeRoute.length){
+  const target=mazeRoute[mazeIndex],m=mazeCommand(p,target,cfg.track,cfg.speed,dt);
+  if(m.done){mazeIndex++;continue;}
+  const next=integrateRobot(p,m.left,m.right,cfg.track,dt);
+  if(footprintBlocked(next,robotFootprint,arenaLayout().obstacles,arenaLimits())){
+   mazeMotor(0,0);if(++mazeRetries>3){finishMaze(false,'Maze Solver: đường bị chắn.');return;}
+   try{planMaze();log('Maze Solver: tính lại đường.');}catch(e){finishMaze(false,e.message);}return;
+  }
+  mazeMotor(m.left,m.right);robotDistance+=Math.hypot(next.x-p.x,next.z-p.z);robotPosition.set(next.x,0,next.z);robotAngle=next.angle;assembly.position.copy(robotPosition);assembly.rotation.y=robotAngle;assembly.updateMatrixWorld(true);
+  if(performance.now()-robotMonitorAt>150){robotMonitorAt=performance.now();refreshRobotMonitor();}return;
+ }
+ finishMaze(true,'Maze Solver: đã đến đích.');
+}
+let arenaDraft=null,arenaSelected=-1,arenaGoalMode=false;
 function openArenaEditor(){
  if(running)return notify('Dừng mô phỏng trước khi sửa sân.');
- arenaDraft=validateArena(arenaLayout());arenaSelected=-1;$('arenaError').textContent='';$('arenaPreset').value='custom';
+ arenaDraft=validateArena(arenaLayout());arenaSelected=-1;arenaGoalMode=false;$('arenaError').textContent='';$('arenaPreset').value='custom';
  $('arenaDialog').showModal();renderArenaEditor();
 }
 function renderArenaEditor(){
  const a=arenaDraft;if(!a)return;
  for(const [id,v] of [['arenaWidth',a.width],['arenaLength',a.length],['arenaSpawnX',a.spawn.x],['arenaSpawnZ',a.spawn.z],['arenaSpawnAngle',a.spawn.angle]])$(id).value=v;
+ $('arenaGoalEnabled').checked=!!a.goal;$('arenaGoalX').value=a.goal?.x??0;$('arenaGoalZ').value=a.goal?.z??0;$('arenaGoalX').disabled=$('arenaGoalZ').disabled=!a.goal;
  const list=$('arenaObstacleList');list.replaceChildren();
  a.obstacles.forEach((o,i)=>{const opt=document.createElement('option');opt.value=i;opt.textContent=(i+1)+'. '+(o.kind==='box'?'Hộp':'Trụ');list.append(opt);});
  list.value=String(arenaSelected);$('arenaObstacleFields').hidden=arenaSelected<0;
@@ -1013,25 +1058,27 @@ function drawArenaPreview(){
  ctx.fillStyle='#405d59';ctx.fillRect(-a.width/2,-a.length/2,a.width,a.length);ctx.strokeStyle='#c1a564';ctx.lineWidth=2/scale;ctx.strokeRect(-a.width/2,-a.length/2,a.width,a.length);
  if(a.track){const points=trackPoints(a);ctx.strokeStyle='#151b1c';ctx.lineWidth=a.track.width;ctx.lineJoin='round';ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.z):ctx.moveTo(p.x,p.z));ctx.closePath();ctx.stroke();}
  a.obstacles.forEach((o,i)=>{ctx.save();ctx.translate(o.x,o.z);ctx.rotate(-o.rotation*Math.PI/180);ctx.fillStyle=i===arenaSelected?'#c5ed88':'#c7774d';if(o.kind==='cylinder'){ctx.beginPath();ctx.arc(0,0,o.hx,0,Math.PI*2);ctx.fill();}else ctx.fillRect(-o.hx,-o.hz,o.hx*2,o.hz*2);ctx.restore();});
+ if(a.goal){ctx.fillStyle='#80e59c';ctx.beginPath();ctx.arc(a.goal.x,a.goal.z,2,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1/scale;ctx.stroke();}
  ctx.save();ctx.translate(a.spawn.x,a.spawn.z);ctx.rotate(-a.spawn.angle*Math.PI/180);ctx.fillStyle='#e3edf1';ctx.fillRect(-3,-3,6,6);ctx.strokeStyle='#173b4c';ctx.lineWidth=1/scale;ctx.beginPath();ctx.moveTo(0,-2);ctx.lineTo(0,5);ctx.lineTo(-1.5,3);ctx.moveTo(0,5);ctx.lineTo(1.5,3);ctx.stroke();ctx.restore();ctx.restore();
 }
 function bindArenaEditor(){
  const number=id=>$(id).value.trim()===''?NaN:Number($(id).value);
- function read(){const a=arenaDraft;a.width=number('arenaWidth');a.length=number('arenaLength');if($('arenaTrackEnabled').checked)a.track={width:number('arenaTrackWidth')};else delete a.track;a.spawn={x:number('arenaSpawnX'),z:number('arenaSpawnZ'),angle:number('arenaSpawnAngle')};const o=a.obstacles[arenaSelected];if(o)Object.assign(o,{kind:$('arenaKind').value,x:number('arenaX'),z:number('arenaZ'),hx:number('arenaW')/2,hz:($('arenaKind').value==='cylinder'?number('arenaW'):number('arenaD'))/2,height:number('arenaH'),rotation:number('arenaRotation')});}
- const ids=['arenaTrackEnabled','arenaTrackWidth','arenaWidth','arenaLength','arenaSpawnX','arenaSpawnZ','arenaSpawnAngle','arenaKind','arenaX','arenaZ','arenaW','arenaD','arenaH','arenaRotation'];
- for(const id of ids)$(id).onchange=()=>{read();$('arenaTrackWidth').disabled=!arenaDraft.track;$('arenaD').disabled=$('arenaKind').value==='cylinder';try{validateArena(arenaDraft);$('arenaError').textContent='';drawArenaPreview();}catch(e){$('arenaError').textContent=e.message;}};
- $('arenaObstacleList').onchange=()=>{read();arenaSelected=Number($('arenaObstacleList').value);renderArenaEditor();};
- $('arenaAdd').onclick=()=>{read();if(arenaDraft.obstacles.length>=40)return;arenaDraft.obstacles.push({kind:'box',x:0,z:Math.min(8,arenaDraft.length/2-2),hx:1,hz:1,height:3,rotation:0});arenaSelected=arenaDraft.obstacles.length-1;renderArenaEditor();};
- $('arenaDeselect').onclick=()=>{read();arenaSelected=-1;renderArenaEditor();};
+ function read(){const a=arenaDraft;a.width=number('arenaWidth');a.length=number('arenaLength');if($('arenaTrackEnabled').checked)a.track={width:number('arenaTrackWidth')};else delete a.track;if($('arenaGoalEnabled').checked)a.goal={x:number('arenaGoalX'),z:number('arenaGoalZ')};else delete a.goal;a.spawn={x:number('arenaSpawnX'),z:number('arenaSpawnZ'),angle:number('arenaSpawnAngle')};const o=a.obstacles[arenaSelected];if(o)Object.assign(o,{kind:$('arenaKind').value,x:number('arenaX'),z:number('arenaZ'),hx:number('arenaW')/2,hz:($('arenaKind').value==='cylinder'?number('arenaW'):number('arenaD'))/2,height:number('arenaH'),rotation:number('arenaRotation')});}
+ const ids=['arenaGoalEnabled','arenaGoalX','arenaGoalZ','arenaTrackEnabled','arenaTrackWidth','arenaWidth','arenaLength','arenaSpawnX','arenaSpawnZ','arenaSpawnAngle','arenaKind','arenaX','arenaZ','arenaW','arenaD','arenaH','arenaRotation'];
+ for(const id of ids)$(id).onchange=()=>{read();$('arenaGoalX').disabled=$('arenaGoalZ').disabled=!arenaDraft.goal;$('arenaTrackWidth').disabled=!arenaDraft.track;$('arenaD').disabled=$('arenaKind').value==='cylinder';try{validateArena(arenaDraft);$('arenaError').textContent='';drawArenaPreview();}catch(e){$('arenaError').textContent=e.message;}};
+ $('arenaObstacleList').onchange=()=>{read();arenaGoalMode=false;arenaSelected=Number($('arenaObstacleList').value);renderArenaEditor();};
+ $('arenaAdd').onclick=()=>{read();if(arenaDraft.obstacles.length>=40)return;arenaDraft.obstacles.push({kind:'box',x:0,z:Math.min(8,arenaDraft.length/2-2),hx:1,hz:1,height:3,rotation:0});arenaGoalMode=false;arenaSelected=arenaDraft.obstacles.length-1;renderArenaEditor();};
+ $('arenaPickGoal').onclick=()=>{read();arenaGoalMode=true;arenaSelected=-1;if(!arenaDraft.goal)arenaDraft.goal={x:0,z:0};renderArenaEditor();};
+ $('arenaDeselect').onclick=()=>{read();arenaGoalMode=false;arenaSelected=-1;renderArenaEditor();};
  $('arenaDelete').onclick=()=>{read();if(arenaSelected<0)return;arenaDraft.obstacles.splice(arenaSelected,1);arenaSelected=-1;renderArenaEditor();};
- $('arenaPreset').onchange=()=>{const v=$('arenaPreset').value;if(v==='custom')return;arenaDraft=v==='line'?lineArena():defaultArena();if(v==='empty')arenaDraft.obstacles=[];if(v==='maze'){arenaDraft.width=80;arenaDraft.length=60;arenaDraft.spawn={x:-25,z:-20,angle:0};arenaDraft.obstacles=[{x:-10,z:-4,hx:1,hz:15},{x:10,z:8,hx:1,hz:15},{x:26,z:-8,hx:1,hz:13}].map(o=>({...o,kind:'box',height:3,rotation:0}));}arenaSelected=-1;renderArenaEditor();$('arenaPreset').value='custom';};
+ $('arenaPreset').onchange=()=>{const v=$('arenaPreset').value;if(v==='custom')return;arenaDraft=v==='line'?lineArena():defaultArena();if(v==='empty')arenaDraft.obstacles=[];if(v==='maze'){arenaDraft.width=100;arenaDraft.length=80;arenaDraft.spawn={x:-38,z:-20,angle:0};arenaDraft.goal={x:40,z:20};arenaDraft.obstacles=[{x:-15,z:-8,hx:1,hz:22},{x:8,z:8,hx:1,hz:22},{x:30,z:-8,hx:1,hz:22}].map(o=>({...o,kind:'box',height:3,rotation:0}));}arenaGoalMode=false;arenaSelected=-1;renderArenaEditor();$('arenaPreset').value='custom';};
  const cv=$('arenaPreview');let dragging=false;
  function movePreview(e){
   const r=cv.getBoundingClientRect(),a=arenaDraft;
   const scale=Math.min((cv.width-30)/a.width,(cv.height-30)/a.length);
   if(!Number.isFinite(scale)||scale<=0)return;
   const x=((e.clientX-r.left)*cv.width/r.width-cv.width/2)/scale,z=((e.clientY-r.top)*cv.height/r.height-cv.height/2)/scale;
-  const target=arenaSelected>=0?a.obstacles[arenaSelected]:a.spawn;
+  const target=arenaGoalMode?(a.goal??(a.goal={x:0,z:0})):arenaSelected>=0?a.obstacles[arenaSelected]:a.spawn;
   target.x=Math.round(Math.max(-a.width/2,Math.min(a.width/2,x))*10)/10;
   target.z=Math.round(Math.max(-a.length/2,Math.min(a.length/2,z))*10)/10;
   renderArenaEditor();try{validateArena(a);$('arenaError').textContent='';}catch(err){$('arenaError').textContent=err.message;}
@@ -1053,6 +1100,7 @@ function enterTest(){
  for(const z of [-ARENA.z-.5,ARENA.z+.5])testObjects.push(meshBox(scene,2*ARENA.x+2,3,1,0,1.5,z,wall));
  for(const o of arenaLayout().obstacles){const mesh=o.kind==='cylinder'?cyl(scene,o.hx,o.hx,o.height,o.x,o.height/2,o.z,obstacle):meshBox(scene,o.hx*2,o.height,o.hz*2,o.x,o.height/2,o.z,obstacle);mesh.rotation.y=o.rotation*Math.PI/180;testObjects.push(mesh);}
  const layout=arenaLayout();
+ if(layout.goal){mazeGoalMesh=new T.Mesh(new T.CircleGeometry(1.8,32),new T.MeshBasicMaterial({color:0x80e59c,side:T.DoubleSide}));mazeGoalMesh.rotation.x=-Math.PI/2;mazeGoalMesh.position.set(layout.goal.x,.04,layout.goal.z);scene.add(mazeGoalMesh);}
  if(layout.track){
   const material=new T.MeshBasicMaterial({color:0x101516}),pts=trackPoints(layout),w=layout.track.width;
   const vertices=[];
@@ -1067,7 +1115,7 @@ function enterTest(){
  $('testPromptText').textContent=activeRobot?'Xe V5: bấm Chạy mô phỏng để chạy bằng Arduino.':'Chưa cấu hình xe. Mở mẫu Robot 2 bánh V5 hoặc cấu hình trong Lắp ráp.';
  grid.visible=false;resetCam('top');controls.target.set(0,0,0);controls.update();showTab('serial');refreshRobotMonitor();log('Sân thử V5: chuyển động theo PWM, cảm biến tia 3D theo hướng mắt.');
 }
-function exitTest(){for(const o of trackObjects){scene.remove(o);o.geometry.dispose();o.material.dispose();}trackObjects=[];if(robotBeam){scene.remove(robotBeam);robotBeam.geometry.dispose();robotBeam.material.dispose();robotBeam=null;}activeRobot=null;resetRobotPose();for(const o of testObjects){scene.remove(o);if(o.geometry!==unitBox)o.geometry.dispose();}testObjects=[];robotPosition.set(0,0,0);robotAngle=0;assembly.position.set(0,0,0);assembly.rotation.set(0,0,0);grid.visible=true;$('testPrompt').hidden=true;pressed.clear();resetCam('iso')}
+function exitTest(){if(mazeGoalMesh){scene.remove(mazeGoalMesh);mazeGoalMesh.geometry.dispose();mazeGoalMesh.material.dispose();mazeGoalMesh=null;}for(const o of trackObjects){scene.remove(o);o.geometry.dispose();o.material.dispose();}trackObjects=[];if(robotBeam){scene.remove(robotBeam);robotBeam.geometry.dispose();robotBeam.material.dispose();robotBeam=null;}activeRobot=null;resetRobotPose();for(const o of testObjects){scene.remove(o);if(o.geometry!==unitBox)o.geometry.dispose();}testObjects=[];robotPosition.set(0,0,0);robotAngle=0;assembly.position.set(0,0,0);assembly.rotation.set(0,0,0);grid.visible=true;$('testPrompt').hidden=true;pressed.clear();resetCam('iso')}
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.05);if(running&&!paused){try{advanceMechanics(dt);}catch(e){log(e.message,'err');stop(false);notify(e.message);}}if(running&&!paused)for(const [id,d] of deviceStates){const rotor=modelMap.get(id)?.extras.rotor;if(rotor&&d.speed)rotor.rotation.x=(rotor.rotation.x+d.speed*dt*15)%(Math.PI*2);}if(mode==='test'&&running&&!paused&&activeRobot){try{advanceRobot(dt);}catch(e){log(e.message,'err');stop(false);notify(e.message);}}
  controls.update();selectionBox?.update();if(!renderer.isSoftware||performance.now()-renderer.lastRender>45){renderer.lastRender=performance.now();renderer.render(scene,camera)}}
 function projectFilename(name){
@@ -1145,5 +1193,5 @@ async function importProject(file){
  }catch(e){$('stepStatus').textContent='Lỗi mở dự án: '+e.message;notify(e.message);console.error(e)}
  finally{stepBusy=false;input.disabled=false;input.value='';}
 }
-function bind(){bindArenaEditor();$('arenaOpen').onclick=openArenaEditor;$('dismissTestPrompt').onclick=()=>{$('testPrompt').hidden=true;};$('robotConfigure').onclick=configureRobot;$('robotReset').onclick=()=>{if(running)stop(false);resetRobotPose();refreshRobotMonitor();};$('expandConsole').onclick=()=>{const b=$('expandConsole'),panel=b.closest('.console'),expanded=panel.classList.toggle('console-expanded');b.setAttribute('aria-expanded',String(expanded));b.textContent=expanded?'↙ Thu nhỏ':'⤢ Mở rộng';b.title=expanded?'Thu nhỏ nhật ký':'Mở rộng nhật ký';};buildSimulationPanel();$('openModelExport').onclick=()=>openModelExport();$('modelExportScope').onchange=()=>{const scope=$('modelExportScope').value;if(scope==='all')$('modelExportName').value=state.title;else if(selected){const p=state.parts.find(p=>p.id===selected);if(p)$('modelExportName').value=customName(p)+(scope==='assembly'?' - cum':'');}rebuildExportData()};$('modelExportFormat').onchange=()=>{$('modelExportUnit').value=$('modelExportFormat').value==='stl'?'mm':$('modelExportFormat').value==='obj'?'cm':'m';refreshExportStats()};$('modelExportUnit').onchange=refreshExportStats;$('modelExportDownload').onclick=downloadModelExport;$('modelExportDialog').addEventListener('close',()=>{exportData=null;exportSample=null});$('customModelExport').onclick=()=>{const a=libraryDraft&&customLibrary.get(libraryDraft.id);if(a){$('customDialog').close();openModelExport(a)}};$('customSave').onclick=()=>libraryAction('save');$('customDuplicate').onclick=()=>libraryAction('duplicate');$('customDelete').onclick=()=>libraryAction('delete');$('customExport').onclick=exportCustomLibrary;$('customImport').onclick=()=>{if(libraryReady&&!libraryBusy)$('customImportFile').click()};$('customImportFile').onchange=e=>{if(e.target.files[0])importCustomLibrary(e.target.files[0])};const nav=$('inspectorTabs');nav.addEventListener('click',e=>{const b=e.target.closest('[data-inspector-tab]');if(b)setInspectorTab(b.dataset.inspectorTab)});nav.addEventListener('keydown',e=>{const buttons=[...nav.querySelectorAll('[data-inspector-tab]')],i=buttons.indexOf(document.activeElement);if(i<0)return;let j;if(e.key==='ArrowRight')j=(i+1)%buttons.length;else if(e.key==='ArrowLeft')j=(i+buttons.length-1)%buttons.length;else if(e.key==='Home')j=0;else if(e.key==='End')j=buttons.length-1;else return;e.preventDefault();setInspectorTab(buttons[j].dataset.inspectorTab);buttons[j].focus()});$('collisionToggle').onchange=e=>{collisionEnabled=e.target.checked;refreshCollisions()};$('gridStep').onchange=e=>{gridStep=Number(e.target.value)||0};$('assetRename').onclick=()=>manageAsset('rename');$('assetDelete').onclick=()=>manageAsset('delete');$('assetDownload').onclick=()=>manageAsset('download');$('openProject').onclick=()=>{if(!stepBusy)$('projectFile').click()};$('projectFile').onchange=e=>{if(e.target.files[0])importProject(e.target.files[0])};$('stepFile').onchange=e=>{if(e.target.files[0])handleStep(e.target.files[0])};$('stepFile').oncancel=()=>{$('stepStatus').textContent='Chưa chọn file. Hỗ trợ STEP/STP · tối đa 20 MB';};document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{if(mode==='test')setMode('build');if(b.dataset.tool==='wire')setMode('wire');else setTool(b.dataset.tool)});document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>resetCam(b.dataset.view));$('resetCamera').onclick=()=>resetCam('iso');$('search').oninput=renderCatalog;$('templates').onclick=()=>$('templateDialog').showModal();document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>{if(state.parts.length&&!confirm('Mở dự án mẫu sẽ thay thế dự án đang mở. Bạn có thể xuất JSON trước. Tiếp tục?'))return;$('templateDialog').close();template(b.dataset.template)});$('help').onclick=()=>$('helpDialog').showModal();$('save').onclick=()=>{autoSave();notify('Đã lưu dự án trên trình duyệt.')};$('renameProject').onclick=()=>openProjectName();$('projectNameInput').oninput=refreshProjectFilename;$('projectNameForm').onsubmit=e=>{e.preventDefault();commitProjectName();};$('export').onclick=()=>openProjectName('export');$('run').onclick=start;$('undo').onclick=undo;$('redo').onclick=redo;$('deletePart').onclick=removeSelected;$('collapseInspector').onclick=()=>selectPart(null);$('validate').onclick=()=>{const list=validateCircuit();showChecks(list);notify(list.some(x=>x.warn)?'Có vấn đề cần xem lại.':'Kiểm tra kết nối cơ bản hoàn tất.');log('Đã kiểm tra kết nối.',list.some(x=>x.warn)?'err':'ok')};$('tabSerial').onclick=()=>showTab('serial');$('tabCode').onclick=()=>showTab('code');$('tabNet').onclick=()=>showTab('net');$('clearConsole').onclick=()=>$('consoleBody').replaceChildren();$('code').oninput=e=>{state.code=e.target.value;autoSave()};$('resetCode').onclick=()=>{checkpoint();$('code').value=state.code=DEFAULT_CODE;autoSave();notify('Đã đặt lại sketch LED.')};window.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;const k=e.key.toLowerCase();if(mode==='test'&&['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();pressed.add(k)}if(k==='escape'){pendingPin=null;highlightSelection();updateWirePrompt()}if(k==='delete')removeSelected();if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?redo():undo()}});window.addEventListener('keyup',e=>pressed.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>pressed.clear())}
+function bind(){bindArenaEditor();$('mazeStart').onclick=startMaze;$('arenaOpen').onclick=openArenaEditor;$('dismissTestPrompt').onclick=()=>{$('testPrompt').hidden=true;};$('robotConfigure').onclick=configureRobot;$('robotReset').onclick=()=>{if(running)stop(false);resetRobotPose();refreshRobotMonitor();};$('expandConsole').onclick=()=>{const b=$('expandConsole'),panel=b.closest('.console'),expanded=panel.classList.toggle('console-expanded');b.setAttribute('aria-expanded',String(expanded));b.textContent=expanded?'↙ Thu nhỏ':'⤢ Mở rộng';b.title=expanded?'Thu nhỏ nhật ký':'Mở rộng nhật ký';};buildSimulationPanel();$('openModelExport').onclick=()=>openModelExport();$('modelExportScope').onchange=()=>{const scope=$('modelExportScope').value;if(scope==='all')$('modelExportName').value=state.title;else if(selected){const p=state.parts.find(p=>p.id===selected);if(p)$('modelExportName').value=customName(p)+(scope==='assembly'?' - cum':'');}rebuildExportData()};$('modelExportFormat').onchange=()=>{$('modelExportUnit').value=$('modelExportFormat').value==='stl'?'mm':$('modelExportFormat').value==='obj'?'cm':'m';refreshExportStats()};$('modelExportUnit').onchange=refreshExportStats;$('modelExportDownload').onclick=downloadModelExport;$('modelExportDialog').addEventListener('close',()=>{exportData=null;exportSample=null});$('customModelExport').onclick=()=>{const a=libraryDraft&&customLibrary.get(libraryDraft.id);if(a){$('customDialog').close();openModelExport(a)}};$('customSave').onclick=()=>libraryAction('save');$('customDuplicate').onclick=()=>libraryAction('duplicate');$('customDelete').onclick=()=>libraryAction('delete');$('customExport').onclick=exportCustomLibrary;$('customImport').onclick=()=>{if(libraryReady&&!libraryBusy)$('customImportFile').click()};$('customImportFile').onchange=e=>{if(e.target.files[0])importCustomLibrary(e.target.files[0])};const nav=$('inspectorTabs');nav.addEventListener('click',e=>{const b=e.target.closest('[data-inspector-tab]');if(b)setInspectorTab(b.dataset.inspectorTab)});nav.addEventListener('keydown',e=>{const buttons=[...nav.querySelectorAll('[data-inspector-tab]')],i=buttons.indexOf(document.activeElement);if(i<0)return;let j;if(e.key==='ArrowRight')j=(i+1)%buttons.length;else if(e.key==='ArrowLeft')j=(i+buttons.length-1)%buttons.length;else if(e.key==='Home')j=0;else if(e.key==='End')j=buttons.length-1;else return;e.preventDefault();setInspectorTab(buttons[j].dataset.inspectorTab);buttons[j].focus()});$('collisionToggle').onchange=e=>{collisionEnabled=e.target.checked;refreshCollisions()};$('gridStep').onchange=e=>{gridStep=Number(e.target.value)||0};$('assetRename').onclick=()=>manageAsset('rename');$('assetDelete').onclick=()=>manageAsset('delete');$('assetDownload').onclick=()=>manageAsset('download');$('openProject').onclick=()=>{if(!stepBusy)$('projectFile').click()};$('projectFile').onchange=e=>{if(e.target.files[0])importProject(e.target.files[0])};$('stepFile').onchange=e=>{if(e.target.files[0])handleStep(e.target.files[0])};$('stepFile').oncancel=()=>{$('stepStatus').textContent='Chưa chọn file. Hỗ trợ STEP/STP · tối đa 20 MB';};document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{if(mode==='test')setMode('build');if(b.dataset.tool==='wire')setMode('wire');else setTool(b.dataset.tool)});document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>resetCam(b.dataset.view));$('resetCamera').onclick=()=>resetCam('iso');$('search').oninput=renderCatalog;$('templates').onclick=()=>$('templateDialog').showModal();document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>{if(state.parts.length&&!confirm('Mở dự án mẫu sẽ thay thế dự án đang mở. Bạn có thể xuất JSON trước. Tiếp tục?'))return;$('templateDialog').close();template(b.dataset.template)});$('help').onclick=()=>$('helpDialog').showModal();$('save').onclick=()=>{autoSave();notify('Đã lưu dự án trên trình duyệt.')};$('renameProject').onclick=()=>openProjectName();$('projectNameInput').oninput=refreshProjectFilename;$('projectNameForm').onsubmit=e=>{e.preventDefault();commitProjectName();};$('export').onclick=()=>openProjectName('export');$('run').onclick=start;$('undo').onclick=undo;$('redo').onclick=redo;$('deletePart').onclick=removeSelected;$('collapseInspector').onclick=()=>selectPart(null);$('validate').onclick=()=>{const list=validateCircuit();showChecks(list);notify(list.some(x=>x.warn)?'Có vấn đề cần xem lại.':'Kiểm tra kết nối cơ bản hoàn tất.');log('Đã kiểm tra kết nối.',list.some(x=>x.warn)?'err':'ok')};$('tabSerial').onclick=()=>showTab('serial');$('tabCode').onclick=()=>showTab('code');$('tabNet').onclick=()=>showTab('net');$('clearConsole').onclick=()=>$('consoleBody').replaceChildren();$('code').oninput=e=>{state.code=e.target.value;autoSave()};$('resetCode').onclick=()=>{checkpoint();$('code').value=state.code=DEFAULT_CODE;autoSave();notify('Đã đặt lại sketch LED.')};window.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;const k=e.key.toLowerCase();if(mode==='test'&&['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();pressed.add(k)}if(k==='escape'){pendingPin=null;highlightSelection();updateWirePrompt()}if(k==='delete')removeSelected();if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?redo():undo()}});window.addEventListener('keyup',e=>pressed.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>pressed.clear())}
 try{init3D();bind();try{for(const asset of await loadStepAssets()){registerStep(asset);refreshStepThumbnail(asset)}}catch(e){console.error('STEP storage:',e);$('stepStatus').textContent='Không đọc được bộ nhớ mô hình STEP.'}try{for(const a of await loadLibrary())registerCustom(a);libraryReady=true;libraryStatus(customLibrary.size+' mẫu đã lưu');}catch(e){console.error('Custom library:',e);libraryStatus('Không đọc được thư viện.');}renderCategories();renderCatalog();let stored=null;try{stored=JSON.parse(localStorage.getItem('robolab-project-v1'))}catch{}if(stored?.parts&&stored?.wires&&typeof stored.code==='string'&&stored.parts.every(p=>{if(!Object.hasOwn(defs,p.type))return false;try{if(isGeometry(p.type)){geometryParams(p.type,p.geometry);if(p.booleanMesh!==undefined)validateMesh(p.booleanMesh);}return true}catch{return false}})){state=stored;try{state.arena=validateArena(state.arena)}catch(e){console.warn(e);state.arena=defaultArena()}try{state.joints=validateJoints(state.joints,new Set(state.parts.map(p=>p.id)))}catch(e){console.warn(e);state.joints=[]}try{state.anchors=validateAnchors(state.anchors,new Set(state.parts.map(p=>p.id)))}catch(e){console.warn(e);state.anchors=[]}try{state.motionJoints=validateMotion(state.motionJoints,state.parts,state.anchors,state.joints)}catch(e){console.warn(e);state.motionJoints=[]}try{state.drives=validateDrives(state.drives,state.parts,state.motionJoints)}catch(e){console.warn(e);state.drives=[]}try{state.robot=validateRobot(state.robot,state.parts,state.joints,state.motionJoints,state.drives)}catch(e){console.warn(e);state.robot=null}nextId=Math.max(0,...state.parts.map(p=>Number(p.id.replace('p',''))||0))+1;selected=state.parts[0]?.id||null;$('code').value=state.code;rebuild();updateUI();resetCam('iso');log('Đã khôi phục dự án cục bộ.','ok')}else{template('blink')}log('Sẵn sàng. Chọn Chạy mô phỏng để xem LED nhấp nháy.','ok')}catch(e){console.error(e);$('canvasHost').innerHTML='<div style="padding:80px 25px;color:#fff">Không thể khởi tạo mô hình 3D. Vui lòng sử dụng trình duyệt hỗ trợ WebGL và tải lại.</div>';log('Lỗi khởi tạo WebGL: '+e.message,'err')}
