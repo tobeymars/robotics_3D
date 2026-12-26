@@ -131,3 +131,17 @@ export function irSurface(a,origin,dir){
  if(Math.abs(x)>a.width/2||Math.abs(z)>a.length/2)return null;
  return lineAt(a,x,z);
 }
+
+ // Sweep the footprint along the motion rather than checking only the endpoint.
+export function sweepRobot(p,left,right,track,dt,f,obstacles,arena){
+ const distance=Math.max(Math.abs(left),Math.abs(right))*dt;
+ const rotation=Math.abs(left-right)/track*dt;
+ const n=Math.max(1,Math.ceil(distance/.15),Math.ceil(rotation/.025));
+ let q=p,hit=false;
+ for(let i=0;i<n;i++){
+  const next=integrateRobot(q,left,right,track,dt/n);
+  if(footprintBlocked(next,f,obstacles,arena)){hit=true;break;}
+  q=next;
+ }
+ return {pose:q,hit};
+}
