@@ -848,6 +848,7 @@ function applySignals(){
  updateDevices(c,e);
 }
 function updateDevices(c,e){
+ if(running&&mazeRoute)return;
  const uno=state.parts.find(p=>p.type==='uno'),channels=motorChannels(c,e,state.parts);deviceStates=new Map();
  for(const p of state.parts){
   if(p.type==='driver'){const a=channels.get(p.id+':A'),b=channels.get(p.id+':B');deviceStates.set(p.id,{label:'L298N',text:running&&a.powered?'A '+Math.round(a.speed*100)+'% · B '+Math.round(b.speed*100)+'%':'Không cấp nguồn / dừng'});}
@@ -899,7 +900,7 @@ function refreshSimulationPanel(){refreshJointMonitor();refreshRobotMonitor();
  const panel=$('simPins');if(!panel)return;
  $('simStatus').textContent=running?(paused?'Tạm dừng':'Đang chạy'):'Đã dừng';
  $('simTime').textContent=Number(simElapsed.toFixed(3))+' ms';
- $('simPause').disabled=!running||!runtime;$('simPause').textContent=paused?'Tiếp tục':'Tạm dừng';
+ $('simPause').disabled=!running||(!runtime&&!mazeRoute);$('simPause').textContent=paused?'Tiếp tục':'Tạm dừng';
  const c=circuit(),e=electrical(c);updateDevices(c,e);refreshDevicePanel();$('simPower').textContent=running?(e.conflicts.size?'Xung đột tín hiệu':'Nguồn logic đang hoạt động'):'Nguồn mô phỏng tắt';for(const row of panel.children){const n=Number(row.dataset.pin),m=pinModes.get(n),v=signals[n];row.querySelector('.sim-pin-mode').textContent=m===1?(PWM_PINS.has(n)?'OUT/PWM':'OUT'):m===2?'PULLUP':'IN';row.querySelector('.sim-pin-value').textContent=m===1?(v===undefined?'0':String(v))+(PWM_PINS.has(n)?' · '+Math.round((v||0)/255*100)+'%':''):String(readSimPin(n,n>=14));} $('simInputState').textContent=virtualInputs.has(Number($('simInputPin').value))?'Đang ghi đè đầu vào':'Đọc từ mạch nối';
 }
 function readSimPin(n,analog=false){
@@ -1009,8 +1010,8 @@ function startMaze(){
  if(mode!=='test')setMode('test');
  if(!activeRobot)return notify('Cần cấu hình robot hai bánh.');
  if(!arenaLayout().goal)return notify('Hãy đặt điểm đích trong Thiết kế sân.');
- try{resetRobotPose();planMaze();beginMechanics();}catch(e){clearMazeRoute();return notify(e.message);}
- running=true;paused=false;runtime=null;mazeStatus='Maze Solver đang chạy';$('run').classList.add('running');$('run').innerHTML='■ &nbsp; Dừng mô phỏng';$('testPrompt').hidden=true;
+ try{endMechanics();resetRobotPose();planMaze();beginMechanics();}catch(e){clearMazeRoute();return notify(e.message);}
+ running=true;paused=false;runtime=null;mazeMotor(0,0);mazeStatus='Maze Solver đang chạy';$('run').classList.add('running');$('run').innerHTML='■ &nbsp; Dừng mô phỏng';$('testPrompt').hidden=true;
  log('Maze Solver: '+mazeRoute.length+' bước, điều khiển theo tọa độ.','ok');showTab('serial');refreshSimulationPanel();
 }
 function mazeMotor(l,r){
@@ -1021,7 +1022,7 @@ function finishMaze(ok,message){
  mazeMotor(0,0);running=false;paused=false;mazeRoute=null;mazeStatus=message;$('run').classList.remove('running');$('run').innerHTML='<span>▶</span> Chạy mô phỏng';log(message,ok?'ok':'err');refreshSimulationPanel();
 }
 function advanceMaze(dt){
- const cfg=activeRobot,p=mazePose();if(dt<=0)return;
+ const cfg=activeRobot,p=mazePose();if(dt<=0)return;simElapsed+=dt*1000;
  while(mazeIndex<mazeRoute.length){
   const target=mazeRoute[mazeIndex],m=mazeCommand(p,target,cfg.track,cfg.speed,dt);
   if(m.done){mazeIndex++;continue;}
