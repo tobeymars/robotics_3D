@@ -553,7 +553,7 @@ function renderAssemblyProperties(panel,p){
  }
  renderPrecision(section,p);renderAnchorProperties(section,p);renderMotionProperties(section,p);panel.append(section);
 }
-function snapshot(){let robot=null;try{robot=validateRobot(state.robot,state.parts,joints(),motionJoints(),drives());}catch{}return JSON.stringify({...state,robot});}
+function snapshot(){let robot=null;try{robot=validateRobot(state.robot,state.parts,joints(),motionJoints(),drives());}catch{}return JSON.stringify({...state,robot,arena:validateArena(state.arena)});}
 function checkpoint(){history.push(snapshot());if(history.length>35)history.shift();future=[]}
 function restore(s){if(mode==='test')setMode('build');stop(false);state=JSON.parse(s);state.arena=validateArena(state.arena);sensorDistances.clear();nextId=Math.max(0,...state.parts.map(p=>Number(p.id.replace('p',''))||0))+1;selected=state.parts.some(p=>p.id===selected)?selected:state.parts[0]?.id||null;pendingPin=null;$('code').value=state.code;rebuild();updateUI();autoSave()}
 function undo(){if(!history.length)return notify('Không có thao tác để hoàn tác.');future.push(snapshot());restore(history.pop())}
@@ -994,7 +994,7 @@ function advanceRobot(dt){
 let arenaDraft=null,arenaSelected=-1;
 function openArenaEditor(){
  if(running)return notify('Dừng mô phỏng trước khi sửa sân.');
- arenaDraft=validateArena(arenaLayout());arenaSelected=-1;
+ arenaDraft=validateArena(arenaLayout());arenaSelected=-1;$('arenaError').textContent='';$('arenaPreset').value='custom';
  $('arenaDialog').showModal();renderArenaEditor();
 }
 function renderArenaEditor(){
@@ -1020,9 +1020,24 @@ function bindArenaEditor(){
  for(const id of ids)$(id).onchange=()=>{read();$('arenaD').disabled=$('arenaKind').value==='cylinder';try{validateArena(arenaDraft);$('arenaError').textContent='';drawArenaPreview();}catch(e){$('arenaError').textContent=e.message;}};
  $('arenaObstacleList').onchange=()=>{read();arenaSelected=Number($('arenaObstacleList').value);renderArenaEditor();};
  $('arenaAdd').onclick=()=>{read();if(arenaDraft.obstacles.length>=40)return;arenaDraft.obstacles.push({kind:'box',x:0,z:Math.min(8,arenaDraft.length/2-2),hx:1,hz:1,height:3,rotation:0});arenaSelected=arenaDraft.obstacles.length-1;renderArenaEditor();};
+ $('arenaDeselect').onclick=()=>{read();arenaSelected=-1;renderArenaEditor();};
  $('arenaDelete').onclick=()=>{read();if(arenaSelected<0)return;arenaDraft.obstacles.splice(arenaSelected,1);arenaSelected=-1;renderArenaEditor();};
  $('arenaPreset').onchange=()=>{const v=$('arenaPreset').value;if(v==='custom')return;arenaDraft=defaultArena();if(v==='empty')arenaDraft.obstacles=[];if(v==='maze'){arenaDraft.width=80;arenaDraft.length=60;arenaDraft.spawn={x:-25,z:-20,angle:0};arenaDraft.obstacles=[{x:-10,z:-4,hx:1,hz:15},{x:10,z:8,hx:1,hz:15},{x:26,z:-8,hx:1,hz:13}].map(o=>({...o,kind:'box',height:3,rotation:0}));}arenaSelected=-1;renderArenaEditor();$('arenaPreset').value='custom';};
- $('arenaPreview').onclick=e=>{const cv=$('arenaPreview'),r=cv.getBoundingClientRect(),a=arenaDraft,scale=Math.min((cv.width-30)/a.width,(cv.height-30)/a.length),x=((e.clientX-r.left)*cv.width/r.width-cv.width/2)/scale,z=((e.clientY-r.top)*cv.height/r.height-cv.height/2)/scale;read();if(arenaSelected>=0){a.obstacles[arenaSelected].x=Math.round(x*10)/10;a.obstacles[arenaSelected].z=Math.round(z*10)/10;}else{a.spawn.x=Math.round(x*10)/10;a.spawn.z=Math.round(z*10)/10;}renderArenaEditor();};
+ const cv=$('arenaPreview');let dragging=false;
+ function movePreview(e){
+  const r=cv.getBoundingClientRect(),a=arenaDraft;
+  const scale=Math.min((cv.width-30)/a.width,(cv.height-30)/a.length);
+  if(!Number.isFinite(scale)||scale<=0)return;
+  const x=((e.clientX-r.left)*cv.width/r.width-cv.width/2)/scale,z=((e.clientY-r.top)*cv.height/r.height-cv.height/2)/scale;
+  const target=arenaSelected>=0?a.obstacles[arenaSelected]:a.spawn;
+  target.x=Math.round(Math.max(-a.width/2,Math.min(a.width/2,x))*10)/10;
+  target.z=Math.round(Math.max(-a.length/2,Math.min(a.length/2,z))*10)/10;
+  renderArenaEditor();try{validateArena(a);$('arenaError').textContent='';}catch(err){$('arenaError').textContent=err.message;}
+ }
+ cv.onpointerdown=e=>{if(e.button!==0)return;read();dragging=true;cv.setPointerCapture(e.pointerId);movePreview(e);};
+ cv.onpointermove=e=>{if(dragging)movePreview(e);};
+ cv.onpointerup=cv.onpointercancel=cv.onlostpointercapture=()=>{dragging=false;};
+
  $('arenaSave').onclick=()=>{try{read();const next=validateArena(arenaDraft);checkpoint();state.arena=next;$('arenaDialog').close();if(mode==='test'){exitTest();enterTest();}updateUI();autoSave();notify('Đã lưu sân thử.');}catch(e){$('arenaError').textContent=e.message;}};
 }
 function arenaLayout(){return state.arena||defaultArena();}
@@ -1040,7 +1055,7 @@ function enterTest(){
  $('testPromptText').textContent=activeRobot?'Xe V5: bấm Chạy mô phỏng để chạy bằng Arduino.':'Chưa cấu hình xe. Mở mẫu Robot 2 bánh V5 hoặc cấu hình trong Lắp ráp.';
  grid.visible=false;resetCam('top');controls.target.set(0,0,0);controls.update();showTab('serial');refreshRobotMonitor();log('Sân thử V5: chuyển động theo PWM, cảm biến tia 3D theo hướng mắt.');
 }
-function exitTest(){if(robotBeam){scene.remove(robotBeam);robotBeam.geometry.dispose();robotBeam.material.dispose();robotBeam=null;}activeRobot=null;resetRobotPose();for(const o of testObjects){scene.remove(o);if(o.geometry!==unitBox)o.geometry.dispose();}testObjects=[];assembly.position.set(0,0,0);assembly.rotation.set(0,0,0);grid.visible=true;$('testPrompt').hidden=true;pressed.clear();resetCam('iso')}
+function exitTest(){if(robotBeam){scene.remove(robotBeam);robotBeam.geometry.dispose();robotBeam.material.dispose();robotBeam=null;}activeRobot=null;resetRobotPose();for(const o of testObjects){scene.remove(o);if(o.geometry!==unitBox)o.geometry.dispose();}testObjects=[];robotPosition.set(0,0,0);robotAngle=0;assembly.position.set(0,0,0);assembly.rotation.set(0,0,0);grid.visible=true;$('testPrompt').hidden=true;pressed.clear();resetCam('iso')}
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.05);if(running&&!paused){try{advanceMechanics(dt);}catch(e){log(e.message,'err');stop(false);notify(e.message);}}if(running&&!paused)for(const [id,d] of deviceStates){const rotor=modelMap.get(id)?.extras.rotor;if(rotor&&d.speed)rotor.rotation.x=(rotor.rotation.x+d.speed*dt*15)%(Math.PI*2);}if(mode==='test'&&running&&!paused&&activeRobot){try{advanceRobot(dt);}catch(e){log(e.message,'err');stop(false);notify(e.message);}}
  controls.update();selectionBox?.update();if(!renderer.isSoftware||performance.now()-renderer.lastRender>45){renderer.lastRender=performance.now();renderer.render(scene,camera)}}
 function projectFilename(name){
