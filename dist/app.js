@@ -248,7 +248,7 @@ void loop() {
   state.title='Robot V5.3 · Xe dò đường IR';state.arena=lineArena();
   state.parts=state.parts.filter(q=>q!==s);state.joints=state.joints.filter(j=>j.a!==s.id&&j.b!==s.id);state.wires=state.wires.filter(w=>!w.a.startsWith(s.id+':')&&!w.b.startsWith(s.id+':'));
   const ir=part('ir',0,4,.8);state.parts.push(ir);state.joints.push({a:ir.id,b:ch.id});wire(u,'5V',ir,'VCC');wire(u,'GND',ir,'GND','#30404c');for(let i=0;i<5;i++)wire(u,'A'+i,ir,'S'+(i+1),'#559bd2');
-  state.code=`int last = 0;
+  state.code=`float last = 0;
 void setup() {
  pinMode(5, OUTPUT); pinMode(6, OUTPUT); pinMode(7, OUTPUT);
  pinMode(9, OUTPUT); pinMode(10, OUTPUT); pinMode(11, OUTPUT);
@@ -264,8 +264,8 @@ void loop() {
  int s5 = digitalRead(A4);
  int total = s1+s2+s3+s4+s5;
  float error = last;
- int left = 0;
- int right = 0;
+ float left = 0;
+ float right = 0;
  if (total > 0) {
   error = (-2*s1-s2+s4+2*s5)*1.0/total;
   last = error;
