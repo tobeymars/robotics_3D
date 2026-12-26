@@ -266,3 +266,5 @@
  .mode-right #arenaOpen{padding:0 8px;font-size:12px}
  .mode-right #resetCamera{display:none}
 }
+
+.mode-right #mazeStart{width:auto;min-width:max-content;flex:0 0 auto;height:32px;padding:0 10px;font-size:13px;white-space:nowrap;color:#c5ed88;background:#20372f;border:1px solid #526b58}.mode-right #mazeStart:hover{background:#30483a}@media(max-width:760px){.mode-right #mazeStart{font-size:11px;padding:0 6px}}
