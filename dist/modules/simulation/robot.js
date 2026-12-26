@@ -26,19 +26,21 @@ export function rayDistance(x,z,dx,dz,obstacles=OBSTACLES){
 }
 
 // Oriented rectangular footprint in chassis coordinates; SAT against arena boxes.
-export function footprintBlocked(p,f,obstacles=OBSTACLES){
+export function footprintBlocked(p,f,obstacles=OBSTACLES,arena=ARENA){
  const a=p.angle||0,cs=Math.cos(a),sn=Math.sin(a),x=p.x+cs*f.cx+sn*f.cz,z=p.z-sn*f.cx+cs*f.cz;
  const hx=f.hx,hz=f.hz,ex=Math.abs(cs)*hx+Math.abs(sn)*hz,ez=Math.abs(sn)*hx+Math.abs(cs)*hz;
- if(Math.abs(x)+ex>=ARENA.x||Math.abs(z)+ez>=ARENA.z)return true;
+ if(Math.abs(x)+ex>=arena.x||Math.abs(z)+ez>=arena.z)return true;
  return obstacles.some(o=>{
-  const dx=o.x-x,dz=o.z-z;
-  return Math.abs(dx)<ex+o.hx&&Math.abs(dz)<ez+o.hz&&Math.abs(dx*cs-dz*sn)<hx+o.hx*Math.abs(cs)+o.hz*Math.abs(sn)&&Math.abs(dx*sn+dz*cs)<hz+o.hx*Math.abs(sn)+o.hz*Math.abs(cs);
+  const dx=o.x-x,dz=o.z-z,u=dx*cs-dz*sn,v=dx*sn+dz*cs;
+  if(o.kind==='cylinder')return Math.hypot(Math.max(0,Math.abs(u)-hx),Math.max(0,Math.abs(v)-hz))<o.hx;
+  const b=(o.rotation||0)*Math.PI/180,bc=Math.cos(b),bs=Math.sin(b),rel=b-a,rc=Math.abs(Math.cos(rel)),rs=Math.abs(Math.sin(rel));
+  return Math.abs(u)<hx+o.hx*rc+o.hz*rs&&Math.abs(v)<hz+o.hx*rs+o.hz*rc&&Math.abs(dx*bc-dz*bs)<o.hx+hx*rc+hz*rs&&Math.abs(dx*bs+dz*bc)<o.hz+hx*rs+hz*rc;
  });
 }
-export function forwardClearance(p,f,max=20){
+export function forwardClearance(p,f,max=20,obstacles=OBSTACLES,arena=ARENA){
  for(let i=0;i<=Math.floor(max/.2);i++){
   const d=i*.2,q={...p,x:p.x+Math.sin(p.angle)*d,z:p.z+Math.cos(p.angle)*d};
-  if(footprintBlocked(q,f))return d;
+  if(footprintBlocked(q,f,obstacles,arena))return d;
  }
  return max;
 }
@@ -49,4 +51,19 @@ export function stuckTime(previous,dt,l,r,before,after,track){
  const expected=(Math.abs((l+r)/2)+Math.abs((l-r)/track)*track/2)*dt;
  const actual=Math.hypot(after.x-before.x,after.z-before.z)+Math.abs(after.angle-before.angle)*track/2;
  return expected>0&&actual<expected*.1?previous+dt:0;
+}
+
+export function defaultArena(){return {width:60,length:44,spawn:{x:0,z:0,angle:0},obstacles:OBSTACLES.map(o=>({...o,kind:'box',height:3,rotation:0}))};}
+export function validateArena(raw){
+ if(raw===undefined||raw===null)return defaultArena();
+ const valid=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
+ if(!valid(raw.width,20,200)||!valid(raw.length,20,200)||!Array.isArray(raw.obstacles)||raw.obstacles.length>40)throw Error('Sân phải từ 20–200 cm, tối đa 40 vật cản.');
+ const s=raw.spawn;if(!s||!valid(s.x,-raw.width/2,raw.width/2)||!valid(s.z,-raw.length/2,raw.length/2)||!valid(s.angle,-360,360))throw Error('Vị trí hoặc hướng xuất phát không hợp lệ.');
+ const obstacles=raw.obstacles.map((o,i)=>{
+  if(!o||!['box','cylinder'].includes(o.kind)||!valid(o.x,-100,100)||!valid(o.z,-100,100)||!valid(o.hx,.25,50)||!valid(o.hz,.25,50)||!valid(o.height,.5,50)||!valid(o.rotation,-360,360))throw Error('Vật cản '+(i+1)+' không hợp lệ.');
+  const hz=o.kind==='cylinder'?o.hx:o.hz,a=o.rotation*Math.PI/180,ex=o.kind==='cylinder'?o.hx:Math.abs(Math.cos(a))*o.hx+Math.abs(Math.sin(a))*hz,ez=o.kind==='cylinder'?o.hx:Math.abs(Math.sin(a))*o.hx+Math.abs(Math.cos(a))*hz;
+  if(Math.abs(o.x)+ex>raw.width/2||Math.abs(o.z)+ez>raw.length/2)throw Error('Vật cản '+(i+1)+' vượt biên sân.');
+  return {kind:o.kind,x:o.x,z:o.z,hx:o.hx,hz,height:o.height,rotation:o.rotation};
+ });
+ return {width:raw.width,length:raw.length,spawn:{x:s.x,z:s.z,angle:s.angle},obstacles};
 }
